@@ -192,6 +192,11 @@ function MenubarSave( editor ) {
                 y:model.rotation._y,
                 z:model.rotation._z
               },
+              imageTexture: model.userData.imageTexture || "",
+              texture: model.userData.texture || "",
+              videoTexture: model.userData.videoTexture || "",
+              color_texture: model.userData.colorTexture || "",
+              scene_texture: model.userData.sceneTexture || "",
               group_uuid: _groupUuidOf( model ),
             });
           }
