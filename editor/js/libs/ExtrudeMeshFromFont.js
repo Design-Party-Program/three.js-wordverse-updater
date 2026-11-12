@@ -125,14 +125,19 @@ function layoutShapes( font, text, { size, align, maxWidth, wordWrap, letterSpac
 			const glyph = font.charToGlyph( ch );
 			x += kernBetween( prevGlyph, glyph );
 			if ( ch !== ' ' && glyph.path && glyph.path.commands.length ) {
-				const path = glyph.getPath( x, y, size );
+				// glyph.path commands are in raw font units with Y pointing UP - the same
+				// convention THREE.Shape uses. Scale/translate them manually instead of
+				// glyph.getPath( x, y, size ), which bakes in a 2D-canvas-style Y-DOWN
+				// flip ( y - glyphY * scale ) and renders every glyph upside down.
 				const shapePath = new THREE.ShapePath();
-				path.commands.forEach( ( cmd ) => {
+				const tx = ( vx ) => x + vx * scale;
+				const ty = ( vy ) => y + vy * scale;
+				glyph.path.commands.forEach( ( cmd ) => {
 					switch ( cmd.type ) {
-						case 'M': shapePath.moveTo( cmd.x, cmd.y ); break;
-						case 'L': shapePath.lineTo( cmd.x, cmd.y ); break;
-						case 'Q': shapePath.quadraticCurveTo( cmd.x1, cmd.y1, cmd.x, cmd.y ); break;
-						case 'C': shapePath.bezierCurveTo( cmd.x1, cmd.y1, cmd.x2, cmd.y2, cmd.x, cmd.y ); break;
+						case 'M': shapePath.moveTo( tx( cmd.x ), ty( cmd.y ) ); break;
+						case 'L': shapePath.lineTo( tx( cmd.x ), ty( cmd.y ) ); break;
+						case 'Q': shapePath.quadraticCurveTo( tx( cmd.x1 ), ty( cmd.y1 ), tx( cmd.x ), ty( cmd.y ) ); break;
+						case 'C': shapePath.bezierCurveTo( tx( cmd.x1 ), ty( cmd.y1 ), tx( cmd.x2 ), ty( cmd.y2 ), tx( cmd.x ), ty( cmd.y ) ); break;
 						case 'Z': shapePath.currentPath.autoClose = true; break;
 					}
 				} );
