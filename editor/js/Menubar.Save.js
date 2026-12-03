@@ -17,6 +17,7 @@ function MenubarSave( editor ) {
       const sceneData = editor.scene.userData.wpData;
       const vrModels = [];
       const svgModels = [];
+      const textModels = [];
       const wpElements = [];
       const primitives = [];
       const lights = [];
@@ -26,6 +27,20 @@ function MenubarSave( editor ) {
       // the uuid of the immediate parent Ctrl+G group, or "" if top-level
       const _groupUuidOf = ( model ) =>
         ( model.parent && model.parent.userData && model.parent.userData.wvIsGroupContainer ) ? model.parent.uuid : "";
+
+      // See Menubar.Save.buttons.js for why this reuses the existing properties_json field.
+      const _serializeLightProperties = ( model ) => {
+        const props = {};
+        if ( model.color ) props.color = '#' + model.color.getHexString();
+        if ( model.groundColor ) props.groundColor = '#' + model.groundColor.getHexString();
+        if ( model.intensity !== undefined ) props.intensity = model.intensity;
+        if ( model.distance !== undefined ) props.distance = model.distance;
+        if ( model.angle !== undefined ) props.angle = model.angle;
+        if ( model.penumbra !== undefined ) props.penumbra = model.penumbra;
+        if ( model.decay !== undefined ) props.decay = model.decay;
+        if ( model.castShadow !== undefined ) props.castShadow = model.castShadow;
+        return JSON.stringify( props );
+      };
 
       const walk = ( model ) => {
 
@@ -87,6 +102,13 @@ function MenubarSave( editor ) {
               color_texture: model.userData.colorTexture || "",
               scene_texture: model.userData.sceneTexture || "",
               group_uuid: _groupUuidOf( model ),
+              useAnimations: !! model.userData.useAnimations,
+              audio_ambient: model.userData.audio_ambient ?? null,
+              audio_trigger_s: model.userData.audio_trigger_s ?? null,
+              audio_trigger_m: model.userData.audio_trigger_m ?? null,
+              audio_trigger_l: model.userData.audio_trigger_l ?? null,
+              audio_trigger_xl: model.userData.audio_trigger_xl ?? null,
+              audio_trigger_volume: model.userData.audio_trigger_volume ?? 100,
             });
           }
 
@@ -126,6 +148,7 @@ function MenubarSave( editor ) {
                 z: model.rotation._z
               },
               group_uuid: _groupUuidOf( model ),
+              properties_json: _serializeLightProperties( model ),
             } )
           }
 
@@ -142,6 +165,38 @@ function MenubarSave( editor ) {
                 y:model.rotation._y,
                 z:model.rotation._z
               },
+              group_uuid: _groupUuidOf( model ),
+            });
+          }
+
+          if ( model.userData.wpData.type === "text-3d" ){
+            console.log( "3D text content save", model );
+            textModels.push({
+              font: model.userData.wpData.id,
+              text: model.userData.wpData.text,
+              size: model.userData.wpData.size,
+              depth: model.userData.wpData.depth,
+              bevel_enabled: !! model.userData.wpData.bevelEnabled,
+              align: model.userData.wpData.align || 'left',
+              max_width: model.userData.wpData.maxWidth || 0,
+              word_wrap: model.userData.wpData.wordWrap !== false,
+              letter_spacing: model.userData.wpData.letterSpacing || 0,
+              line_height: model.userData.wpData.lineHeight || 1.2,
+              kerning: model.userData.wpData.kerning !== false,
+              uuid:model.uuid,
+              name:model.name,
+              position:model.position,
+              scale:model.scale,
+              rotation:{
+                x:model.rotation._x,
+                y:model.rotation._y,
+                z:model.rotation._z
+              },
+              imageTexture: model.userData.imageTexture || "",
+              texture: model.userData.texture || "",
+              videoTexture: model.userData.videoTexture || "",
+              color_texture: model.userData.colorTexture || "",
+              scene_texture: model.userData.sceneTexture || "",
               group_uuid: _groupUuidOf( model ),
             });
           }
@@ -193,6 +248,7 @@ function MenubarSave( editor ) {
               models: vrModels,
               wp_elements: wpElements,
               svg_models: svgModels,
+              text_models: textModels,
               primitives: primitives,
               lights: lights,
               groups: groups,

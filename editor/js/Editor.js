@@ -302,6 +302,24 @@ Editor.prototype = {
 
       this.applyWvTexture( object, meta );
 
+      // Autoplay first embedded animation (Sidebar.Object.js "Autoplay Animation"
+      // toggle) - persists the flag then starts/stops editor.mixer's existing
+      // scene-wide AnimationMixer accordingly (already ticked every frame in
+      // Viewport.js's animate(), just never driven by anything until now).
+      object.userData.useAnimations = !! meta.useAnimations;
+      this.applyAnimationAutoplay( object );
+
+      // Audio fields (no editor UI to set these yet - they're authored via direct
+      // REST/ACF today) - round-tripped through userData so Save doesn't silently
+      // wipe them on the next save, same bug class useAnimations above just fixed.
+      // Already reduced to plain attachment-id-or-null by index.html's loader.
+      if ( meta.audio_ambient !== undefined ) object.userData.audio_ambient = meta.audio_ambient;
+      if ( meta.audio_trigger_s !== undefined ) object.userData.audio_trigger_s = meta.audio_trigger_s;
+      if ( meta.audio_trigger_m !== undefined ) object.userData.audio_trigger_m = meta.audio_trigger_m;
+      if ( meta.audio_trigger_l !== undefined ) object.userData.audio_trigger_l = meta.audio_trigger_l;
+      if ( meta.audio_trigger_xl !== undefined ) object.userData.audio_trigger_xl = meta.audio_trigger_xl;
+      if ( meta.audio_trigger_volume !== undefined ) object.userData.audio_trigger_volume = meta.audio_trigger_volume;
+
 		} else {
 
 			parent.children.splice( index, 0, object );
@@ -311,6 +329,25 @@ Editor.prototype = {
 
 		this.signals.objectAdded.dispatch( object );
 		this.signals.sceneGraphChanged.dispatch();
+
+	},
+
+	// Starts/stops `object.animations[0]` on the shared `this.mixer` (already ticked
+	// every frame in Viewport.js's animate(), previously never driven by anything -
+	// `mixer.clipAction()` caches by (clip, object), so calling this again is a cheap
+	// no-op/resume rather than creating duplicate actions) based on
+	// `object.userData.useAnimations`. No-op if the object has no embedded clips.
+	applyAnimationAutoplay: function ( object ) {
+
+		if ( ! object || ! object.animations || ! object.animations.length ) return;
+
+		const action = this.mixer.clipAction( object.animations[ 0 ], object );
+
+		if ( object.userData.useAnimations ) {
+			action.reset().play();
+		} else {
+			action.stop();
+		}
 
 	},
 

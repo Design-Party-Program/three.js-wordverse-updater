@@ -14,10 +14,14 @@ import { NodeEditor, AreaPlugin, AreaExtensions, ConnectionPlugin, ConnectionPre
 import {
 	createReteNode,
 	evaluateGraph,
+	buildUnifiedGraph,
 	NODE_TYPES,
 } from './ReteGraph.js';
-import { attachReteRenderer } from './ReteGraphRenderer.js';
+import { attachReteRenderer, formatWatchValue } from './ReteGraphRenderer.js';
+import { ScopesPlugin } from './libs/rete/rete-scopes.js';
 import { readPropertyValue, applyPropertyValue, getAnimatablePropertiesForObject } from './SceneTimeline.js';
+import { ensureMidiAccess, readMidi } from './MidiRegistry.js';
+import { ExtrudeMeshFromFont, parseFontBuffer } from './libs/ExtrudeMeshFromFont.js';
 
 let stylesInjected = false;
 function injectStylesOnce() {
@@ -28,8 +32,12 @@ function injectStylesOnce() {
 		.ReteGraphWindow-content { width: 90vw; height: 80vh; max-width: 1400px; display: flex; flex-direction: column; padding: 0; }
 		.rete-toolbar { display:flex; align-items:center; gap:6px; padding:6px 10px; border-bottom:1px solid #444; flex-shrink:0; flex-wrap:wrap; }
 		.rete-toolbar select, .rete-toolbar button { font-size: 11px; }
+		.rete-footer { display:flex; align-items:center; padding:6px 10px; border-top:1px solid #444; flex-shrink:0; }
+		.rete-footer button { font-size: 11px; }
+		.rete-node-description { font-size:11px; color:#999; font-style:italic; }
 		.rete-area-container { position:relative; flex:1; overflow:hidden; background:#2b2b2b; background-image: radial-gradient(#444 1px, transparent 1px); background-size: 20px 20px; }
-		.rete-node { position:absolute; top:0; left:0; min-width:160px; background:#3a3a3a; border:1px solid #555; border-radius:6px; color:#eee; font-size:11px; box-shadow:0 2px 6px rgba(0,0,0,0.4); user-select:none; }
+		.rete-node { position:absolute; top:0; left:0; min-width:160px; background:#3a3a3a; border:1px solid #555; border-radius:6px; color:#eee; font-size:11px; user-select:none; }
+		.rete-node-scope { background:rgba(58,58,58,0.45); border-style:dashed; border-color:#777; }
 		.rete-node-selected { border-color:#2196F3; }
 		.rete-node-highlighted { border-color:#ffb300; box-shadow:0 0 0 2px rgba(255,179,0,0.5); }
 		.rete-node-header { padding:4px 8px; background:#4a4a4a; border-radius:6px 6px 0 0; font-weight:bold; cursor:grab; display:flex; justify-content:space-between; }
@@ -44,6 +52,9 @@ function injectStylesOnce() {
 		.rete-socket-input { background:#64b5f6; }
 		.rete-inline-control { width:56px; font-size:10px; }
 		.rete-inline-select { font-size:10px; }
+		.rete-watch-value { display:block; padding:4px 8px; font-family:monospace; font-size:11px; color:#8bc34a; word-break:break-all; }
+		.rete-pair-list { max-height:160px; overflow-y:auto; padding:0 8px; }
+		.rete-pair-row { display:flex; align-items:center; gap:4px; padding:2px 0; }
 		.rete-connection { position:absolute; top:0; left:0; pointer-events:none; }
 		.rete-connection-svg { position:absolute; overflow:visible; }
 		.rete-connection-path { fill:none; stroke:#9e9e9e; stroke-width:2px; }
@@ -67,9 +78,35 @@ function ReteGraphWindow( editor ) {
 	const signals = editor.signals;
 
 	let built = false;
-	let nodeEditor, area, connection;
+	let nodeEditor, area, connection, scopes;
 	const graphNodesById = new Map(); // id -> { type, data, position }
+	const watchElements = new Map(); // id -> the 'watch' node's live-readout <span>
 	let rafId = null;
+
+	// getSceneObjects() backs several node types' target-object dropdowns and does a full
+	// scene.traverse() - with hundreds of nodes each asking for it during one render pass,
+	// cache it for the current animation frame instead of re-traversing per node.
+	let sceneObjectsCache = null;
+	function getCachedSceneObjects() {
+		if ( ! sceneObjectsCache ) {
+			sceneObjectsCache = flattenSceneObjects( editor.scene );
+			requestAnimationFrame( () => { sceneObjectsCache = null; } );
+		}
+		return sceneObjectsCache;
+	}
+
+	// persist() walks every node+connection to rebuild userData.reteGraph - cheap once,
+	// but 'nodetranslated' fires on every pointer-move while dragging a node, so coalesce
+	// repeated calls within the same animation frame into a single pass.
+	let persistScheduled = false;
+	function schedulePersist() {
+		if ( persistScheduled ) return;
+		persistScheduled = true;
+		requestAnimationFrame( () => {
+			persistScheduled = false;
+			persist();
+		} );
+	}
 
 	const dom = new UIDiv();
 	dom.setClass( 'Dialog' );
@@ -104,6 +141,16 @@ function ReteGraphWindow( editor ) {
 	addButton.onClick( () => addNode( addSelect.value ) );
 	toolbar.add( addButton );
 
+	const addDescription = new UIText( '' ).setClass( 'rete-node-description' );
+	toolbar.add( addDescription );
+
+	function updateAddDescription() {
+		const typeDef = NODE_TYPES[ addSelect.value ];
+		addDescription.setValue( typeDef && typeDef.description || '' );
+	}
+	addSelect.addEventListener( 'change', updateAddDescription );
+	updateAddDescription();
+
 	const closeButton = new UIButton( 'Close' );
 	closeButton.dom.style.marginLeft = 'auto';
 	closeButton.onClick( () => this.close() );
@@ -112,6 +159,31 @@ function ReteGraphWindow( editor ) {
 	const areaContainer = document.createElement( 'div' );
 	areaContainer.className = 'rete-area-container';
 	content.dom.appendChild( areaContainer );
+
+	// 850+ node graphs (e.g. scene 1339's Foundscape emulation) stay heavy even with the
+	// render-side perf fixes above, since this editor shares the main wp-admin page's
+	// thread/DOM with the three.js viewport, MQTT, etc. Popping the graph out into its own
+	// tab - no viewport, no MQTT, nothing else competing for the main thread - is the next
+	// lever. The popout has its own Save button (PATCHes only `rete_graph`, see
+	// rete-standalone.html) rather than sharing this window's full-scene persist().
+	const footer = new UIDiv();
+	footer.setClass( 'rete-footer' );
+	content.add( footer );
+
+	const popoutButton = new UIButton( '\u29c9 Open in new tab' );
+	popoutButton.onClick( () => {
+		const sceneId = editor.scene.userData.wpData && editor.scene.userData.wpData.id;
+		if ( ! sceneId ) {
+			alert( 'Save the scene at least once before opening the graph in a new tab.' );
+			return;
+		}
+		const url = new URL( parent.window.location.href );
+		url.searchParams.set( 'rete_standalone', '1' );
+		url.searchParams.set( 'vr_post_id', sceneId );
+		window.open( url.toString(), '_blank' );
+		this.close();
+	} );
+	footer.add( popoutButton );
 
 	// ─── Setup (lazy, first open only) ─────────────────────────────────────────────
 
@@ -122,16 +194,23 @@ function ReteGraphWindow( editor ) {
 		nodeEditor = new NodeEditor();
 		area = new AreaPlugin( areaContainer );
 		connection = new ConnectionPlugin();
+		// Lets 'midi-pair-loop'/'group-set' body nodes be visually nested by drag-and-drop
+		// (long-press a node, release over the loop/group-set node to nest it) instead of
+		// tagged via a dropdown - see rete-scopes.js.
+		scopes = new ScopesPlugin( { padding: () => ( { top: 36, left: 14, right: 14, bottom: 14 } ) } );
 
 		nodeEditor.use( area );
 		area.use( connection );
+		area.use( scopes );
 		connection.addPreset( ConnectionPresets.classic.setup() );
 		AreaExtensions.selectableNodes( area, AreaExtensions.selector(), { accumulating: AreaExtensions.accumulateOnCtrl() } );
 
 		attachReteRenderer( nodeEditor, area, connection, {
 			getGraphNode: ( id ) => graphNodesById.get( id ),
 			getConnections: () => nodeEditor.getConnections(),
-			getSceneObjects: () => flattenSceneObjects( editor.scene ),
+			getAllNodeIds: () => nodeEditor.getNodes().map( ( n ) => n.id ),
+			getAllNodes: () => Array.from( graphNodesById.values() ),
+			getSceneObjects: () => getCachedSceneObjects(),
 			getAnimatableProperties: ( obj ) => getAnimatablePropertiesForObject( obj ),
 			isHighlighted: ( reteNode ) => {
 				const graphNode = graphNodesById.get( reteNode.id );
@@ -139,13 +218,14 @@ function ReteGraphWindow( editor ) {
 			},
 			onNodeDataChanged: () => persist(),
 			onRemoveNode: ( id ) => removeNode( id ),
+			registerWatchElement: ( id, el ) => watchElements.set( id, el ),
 		} );
 
 		area.addPipe( ( context ) => {
 			if ( context.type === 'nodetranslated' ) {
 				const graphNode = graphNodesById.get( context.data.id );
 				if ( graphNode ) graphNode.position = [ context.data.position.x, context.data.position.y ];
-				persist();
+				schedulePersist();
 			}
 			return context;
 		} );
@@ -168,7 +248,10 @@ function ReteGraphWindow( editor ) {
 		( typeDef ? typeDef.inputs : [] ).forEach( ( key ) => { inputs[ key ] = { multipleConnections: false }; } );
 		const outputs = {};
 		( typeDef ? typeDef.outputs : [] ).forEach( ( key ) => { outputs[ key ] = { multipleConnections: true }; } );
-		return { id: graphNode.id, inputs, outputs, selected: false };
+		// parent/width/height back the visual scope-nesting system (rete-scopes.js) - carried
+		// through from a loaded/migrated graph node if present; undefined (auto-sized, no
+		// parent) for a brand new node until it's dragged into (or becomes) a scope.
+		return { id: graphNode.id, inputs, outputs, selected: false, parent: graphNode.parent, width: graphNode.width, height: graphNode.height };
 	}
 
 	async function addNode( type ) {
@@ -188,6 +271,7 @@ function ReteGraphWindow( editor ) {
 		for ( const c of connectionsToRemove ) await nodeEditor.removeConnection( c.id );
 		await nodeEditor.removeNode( id );
 		graphNodesById.delete( id );
+		watchElements.delete( id );
 		persist();
 	}
 
@@ -203,10 +287,10 @@ function ReteGraphWindow( editor ) {
 		const graph = ( stored && Array.isArray( stored.nodes ) && Array.isArray( stored.connections ) )
 			? stored
 			: { version: 1, nodes: [], connections: [] };
-		console.log( 'Rete: loadGraph() reading from userData.reteGraph', stored );
 
 		await nodeEditor.clear();
 		graphNodesById.clear();
+		watchElements.clear();
 
 		for ( const graphNode of graph.nodes ) {
 			graphNodesById.set( graphNode.id, graphNode );
@@ -240,12 +324,6 @@ function ReteGraphWindow( editor ) {
 			}
 		}
 
-		console.log( 'Rete: loadGraph() summary', {
-			storedNodeCount: graph.nodes.length, storedConnectionCount: graph.connections.length,
-			loadedConnectionCount: loadedConnectionIds.length,
-			liveConnectionCount: nodeEditor.getConnections().length,
-		} );
-
 		// On reopen, nodeEditor.clear()'s teardown (noderemoved/connectionremoved ->
 		// unmount) adds extra pending microtasks on top of the add-phase ones the rAF
 		// wait above already accounts for, so sockets can still lag behind the very
@@ -254,12 +332,25 @@ function ReteGraphWindow( editor ) {
 		// currently in ReteGraphRenderer's socketElements map - safe/cheap to always do.
 		await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
 		for ( const id of loadedConnectionIds ) await area.update( 'connection', id );
+
+		// Recompute every scope's box from its CURRENT children now that everything's
+		// loaded - needed both for a graph migrated from the old loop_id tagging (its
+		// loop/group-set node has children for the first time ever, so no persisted
+		// width/height exists yet) and as a cheap correctness check on every normal reopen.
+		const parentIds = new Set( graph.nodes.map( ( n ) => n.parent ).filter( Boolean ) );
+		for ( const id of parentIds ) await scopes.update( id );
 	}
 
 	function persist() {
 		const nodes = nodeEditor.getNodes().map( ( n ) => {
 			const graphNode = graphNodesById.get( n.id );
-			return { id: n.id, type: graphNode.type, data: graphNode.data, position: graphNode.position || [ 0, 0 ] };
+			// parent/width/height are mutated directly on the live rete node `n` by
+			// ScopesPlugin (rete-scopes.js), not on our separate graphNode cache - read them
+			// from `n`, the authoritative source, same as rete.js's own scopes plugin would.
+			return {
+				id: n.id, type: graphNode.type, data: graphNode.data, position: graphNode.position || [ 0, 0 ],
+				parent: n.parent, width: n.width, height: n.height,
+			};
 		} );
 		const connections = nodeEditor.getConnections().map( ( c ) => ( {
 			id: c.id, source: c.source, sourceOutput: c.sourceOutput, target: c.target, targetInput: c.targetInput,
@@ -275,6 +366,42 @@ function ReteGraphWindow( editor ) {
 	const clockStart = performance.now();
 	let lastTime = clockStart;
 
+	// 'text-set' nodes already edge-detect ("only call when the text actually changed"),
+	// but the font refetch+re-extrude is itself async - this guard just prevents two
+	// overlapping fetches for the same object if setObjectText somehow fires again
+	// before the previous one resolves (e.g. rapid toggling upstream).
+	const textRebuildsInFlight = new Set();
+	function setObjectText( uuid, text ) {
+		const obj = editor.scene.getObjectByProperty( 'uuid', uuid );
+		if ( ! obj || ! obj.userData.wpData || obj.userData.wpData.type !== 'text-3d' ) return;
+		if ( textRebuildsInFlight.has( uuid ) ) return;
+		const wpData = obj.userData.wpData;
+		const mesh = obj.children[ 0 ];
+		if ( ! mesh ) return;
+		textRebuildsInFlight.add( uuid );
+		fetch( '' + wpData.source_url )
+			.then( ( fontFile ) => fontFile.arrayBuffer() )
+			.then( ( fontBuffer ) => {
+				const font = parseFontBuffer( fontBuffer );
+				const rebuilt = ExtrudeMeshFromFont( font, text, {
+					size: wpData.size,
+					depth: wpData.depth,
+					bevelEnabled: wpData.bevelEnabled,
+					align: wpData.align,
+					maxWidth: wpData.maxWidth,
+					wordWrap: wpData.wordWrap,
+					letterSpacing: wpData.letterSpacing,
+					lineHeight: wpData.lineHeight,
+					kerning: wpData.kerning,
+				} );
+				mesh.geometry.dispose();
+				mesh.geometry = rebuilt.children[ 0 ].geometry;
+				wpData.text = text;
+				editor.signals.sceneGraphChanged.dispatch();
+			} )
+			.finally( () => textRebuildsInFlight.delete( uuid ) );
+	}
+
 	function tick() {
 		rafId = requestAnimationFrame( tick );
 		const now = performance.now();
@@ -287,7 +414,14 @@ function ReteGraphWindow( editor ) {
 			connections: nodeEditor.getConnections(),
 		};
 
-		evaluateGraph( graph, {
+		// Lifts the scene's legacy Scene Timeline tracks into this same graph (see
+		// buildUnifiedGraph()) so this one preview shows timeline-driven and rete-authored
+		// motion together, exactly as the r3f player will evaluate them - `respectAutoplay:
+		// false` because this is an authoring preview (a track should stay visible here
+		// even if its "autoplay in the player" flag happens to be off).
+		const unifiedGraph = buildUnifiedGraph( graph, editor.scene.userData.timeline, false );
+
+		evaluateGraph( unifiedGraph, {
 			time,
 			delta,
 			readProperty: ( uuid, property ) => {
@@ -298,7 +432,18 @@ function ReteGraphWindow( editor ) {
 				const obj = editor.scene.getObjectByProperty( 'uuid', uuid );
 				if ( obj ) applyPropertyValue( obj, property, value );
 			},
+			setObjectText,
+			getGroupMembers: ( groupUuid ) => {
+				const group = editor.scene.getObjectByProperty( 'uuid', groupUuid );
+				return group && group.userData && group.userData.wvIsGroupContainer ? group.children.map( ( c ) => c.uuid ) : [];
+			},
+			readMidi: ( mode, channel, number ) => readMidi( mode, channel, number ),
 		} );
+
+		for ( const [ id, el ] of watchElements ) {
+			const graphNode = graphNodesById.get( id );
+			el.textContent = formatWatchValue( graphNode && graphNode.data && graphNode.data._lastValue );
+		}
 	}
 
 	// ─── Open/close ──────────────────────────────────────────────────────────────
@@ -311,6 +456,7 @@ function ReteGraphWindow( editor ) {
 		// modal is up - that handler also checks isAnyDialogOpen() as the primary guard, this
 		// is belt-and-suspenders for anything else listening on the previously-focused element.
 		if ( document.activeElement && document.activeElement !== document.body ) document.activeElement.blur();
+		ensureMidiAccess();
 		loadGraph();
 		if ( ! rafId ) rafId = requestAnimationFrame( tick );
 	};
