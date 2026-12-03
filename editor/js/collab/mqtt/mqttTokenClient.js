@@ -14,8 +14,13 @@ async function fetchMqttToken( sceneId ) {
 	const response = await fetch( `/wp-json/${ pluginSlug() }/v1/mqtt-token?scene_id=${ encodeURIComponent( sceneId ) }` );
 	if ( ! response.ok ) throw new Error( 'mqtt-token HTTP ' + response.status );
 	const data = await response.json();
+	// 'static' broker-auth mode (spec 4.2 fallback): the endpoint hands out a shared
+	// username/password pair held server-side instead of a signed scene token.
+	if ( data && data.authMode === 'static' ) {
+		return { userName: String( data.username || '' ), password: String( data.password || '' ) };
+	}
 	if ( ! data || ! data.token ) throw new Error( 'mqtt-token: no token in response' );
-	return data.token;
+	return { userName: 'token', password: data.token };
 }
 
 // Paho's 2-arg Client(uri, clientId) form requires an explicit path on the URI -
@@ -58,9 +63,10 @@ async function connectTokenMqttClient( control, sceneId, clientIdSuffix ) {
 
 	const uri = normalizeBrokerUri( control.broker.url );
 	const options = { timeout: 10 };
-	if ( control.broker.auth === 'token' ) {
-		options.userName = 'token';
-		options.password = await fetchMqttToken( sceneId );
+	if ( control.broker.auth === 'token' || control.broker.auth === 'static' ) {
+		const credentials = await fetchMqttToken( sceneId );
+		options.userName = credentials.userName;
+		options.password = credentials.password;
 	}
 
 	const clientId = getEditorClientId() + '-' + ( clientIdSuffix || 'client' );
