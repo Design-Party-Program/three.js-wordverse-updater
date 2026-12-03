@@ -4,6 +4,7 @@ import { ToolbarPrimitives } from './Toolbar.Primitives.js';
 import { ToolbarLights } from './Toolbar.Lights.js';
 import { ToolbarCameras } from './Toolbar.Cameras.js';
 import { ToolbarRete } from './Toolbar.Rete.js';
+import { ToolbarRemoteControl } from './Toolbar.RemoteControl.js';
 import { AddObjectCommand } from './commands/AddObjectCommand.js';
 
 function Toolbar( editor ) {
@@ -26,6 +27,9 @@ function Toolbar( editor ) {
 
   // Rete Interactions ToolbarButton - opens the node-graph window for the selected object
   container.add(new ToolbarRete(editor));
+
+  // Remote Control ToolbarButton - opens the per-scene remote-control config panel
+  container.add(new ToolbarRemoteControl(editor));
 
   // add a seperator rule
 	container.add( new UIHorizontalRule() );
