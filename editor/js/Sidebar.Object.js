@@ -9,6 +9,7 @@ import { SetPositionCommand } from './commands/SetPositionCommand.js';
 import { SetRotationCommand } from './commands/SetRotationCommand.js';
 import { SetScaleCommand } from './commands/SetScaleCommand.js';
 import { SetColorCommand } from './commands/SetColorCommand.js';
+import { SidebarObjectMidiLearn } from './Sidebar.Object.MidiLearn.js';
 import { SetShadowValueCommand } from './commands/SetShadowValueCommand.js';
 import { SetGeometryCommand } from './commands/SetGeometryCommand.js';
 import { ExtrudeMeshFromFont, parseFontBuffer } from './libs/ExtrudeMeshFromFont.js';
@@ -790,6 +791,12 @@ function SidebarObject( editor ) {
 	objectHydraApplyRow.add( new UIText( '' ).setWidth( '90px' ) );
 	objectHydraApplyRow.add( objectHydraApply );
 	container.add( objectHydraApplyRow );
+
+	// Guided Signal Learn wizard: wiggle a phone control to bind its CC to a signals-
+	// registry row, or (legacy mode) capture hydraInstance.ccN starter templates.
+	// _resolveTextureRoot/_applyHydraTexture are declared further below with `function`
+	// (hoisted), so referencing them here is safe.
+	container.add( SidebarObjectMidiLearn( editor, objectHydraScript, _resolveTextureRoot, _applyHydraTexture ) );
 
 	// ── helper: mark a camera as the scene's default (only one at a time) ────
 	function _setDefaultCamera( object, isDefault ) {
