@@ -11,12 +11,14 @@
 //
 // Patches navigator.requestMIDIAccess so any HydraMidi-style script authored in the
 // Hydra textarea - and the editor's own MidiRegistry.js - also receives messages from
-// `wordverse-midi-<sceneId>`. Additionally subscribes `wordverse-signal-<sceneId>`
-// (the canonical named-signal transport, spec section 3): every signal message updates
-// SignalRegistry.js (feeding the Rete 'phone-signal' node) and, when the signal's
-// registry row declares a cc/note mirror, is re-emitted as a synthetic MIDI message so
-// existing Hydra scripts and 'midi-input' nodes respond without changes - byte-
-// compatible with the player's virtual-MIDI bridge (see spec section 2's `cc` notes).
+// `wordverse-midi-<sceneId>`. Additionally subscribes `wordverse-signal-<sceneId>/+`
+// (the canonical named-signal transport, spec section 3: one retained subtopic per
+// signal key, so late joiners receive the last value of every signal): every signal
+// message updates SignalRegistry.js (feeding the Rete 'phone-signal' node) and, when
+// the signal's registry row declares a cc/note mirror, is re-emitted as a synthetic
+// MIDI message so existing Hydra scripts and 'midi-input' nodes respond without
+// changes - byte-compatible with the player's virtual-MIDI bridge (see spec section
+// 2's `cc` notes).
 
 import { setSignalRegistry, getSignalMeta, updateSignalValue } from '../../SignalRegistry.js';
 
@@ -104,7 +106,7 @@ class VirtualMidiBridge {
 	#vrPostId;
 	#control;
 	#midiTopic;
-	#signalTopic;
+	#signalTopicPrefix;
 	#stopped = false;
 	#retryTimer = null;
 	#retryDelayMs = 5000;
@@ -113,7 +115,10 @@ class VirtualMidiBridge {
 		this.#vrPostId = vrPostId;
 		this.#control = control || null;
 		this.#midiTopic = `wordverse-midi-${ vrPostId }`;
-		this.#signalTopic = `wordverse-signal-${ vrPostId }`;
+		// Per-key retained subtopics (spec section 3): subscribe the one wildcard the
+		// broker ACL allows token clients - this scene's own `/+` - so the last value
+		// of EVERY signal is replayed on join, not just the last message overall.
+		this.#signalTopicPrefix = `wordverse-signal-${ vrPostId }/`;
 	}
 
 	async connect() {
@@ -143,8 +148,8 @@ class VirtualMidiBridge {
 			onSuccess: () => {
 				this.#retryDelayMs = 5000;
 				this.#mqtt.subscribe( this.#midiTopic );
-				this.#mqtt.subscribe( this.#signalTopic );
-				console.log( `VirtualMidiBridge: connected, listening on ${ this.#midiTopic } + ${ this.#signalTopic }` );
+				this.#mqtt.subscribe( this.#signalTopicPrefix + '+' );
+				console.log( `VirtualMidiBridge: connected, listening on ${ this.#midiTopic } + ${ this.#signalTopicPrefix }+` );
 			},
 			onFailure: ( err ) => {
 				console.warn( 'VirtualMidiBridge: MQTT connect failed', err && err.errorMessage );
@@ -218,12 +223,16 @@ class VirtualMidiBridge {
 			return;
 		}
 
-		if ( msg.destinationName === this.#signalTopic ) {
-			// Canonical named-signal transport: { key, value, clientId, ts } - value is
-			// normalized 0-1 (xy: {x,y}).
-			if ( ! parsed || typeof parsed.key !== 'string' ) return;
-			updateSignalValue( parsed.key, parsed.value, parsed.ts );
-			this.#mirrorSignalToMidi( parsed.key, parsed.value );
+		if ( msg.destinationName.indexOf( this.#signalTopicPrefix ) === 0 ) {
+			// Canonical named-signal transport (one retained subtopic per key):
+			// wordverse-signal-<sceneId>/<key>, payload { key, value, clientId, ts } -
+			// value is normalized 0-1 (xy: {x,y}). The payload `key` is authoritative;
+			// the subtopic segment is the fallback for sparse payloads.
+			const topicKey = msg.destinationName.slice( this.#signalTopicPrefix.length );
+			const key = ( parsed && typeof parsed.key === 'string' && parsed.key ) ? parsed.key : topicKey;
+			if ( ! key || key.indexOf( '/' ) !== - 1 ) return;
+			updateSignalValue( key, parsed.value, parsed.ts );
+			this.#mirrorSignalToMidi( key, parsed.value );
 		}
 	}
 

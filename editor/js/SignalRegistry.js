@@ -1,6 +1,7 @@
 // Last-known value of every named phone signal (spec section 2 of
-// WordVerse/admin/REMOTE-CONTROL-SPEC.md) published on wordverse-signal-<sceneId>,
-// written by the virtual MIDI/signal bridge (collab/mqtt/VirtualMidiBridge.js) and
+// WordVerse/admin/REMOTE-CONTROL-SPEC.md) published retained on the per-key
+// subtopics wordverse-signal-<sceneId>/<key>, written by the virtual MIDI/signal
+// bridge (collab/mqtt/VirtualMidiBridge.js) and
 // read by the Rete 'phone-signal' node each preview tick - same "snapshot of a live
 // external source" shape as MidiRegistry.js, no event handling inside the graph
 // engine itself. Offline (bridge not connected / remote control disabled) every
