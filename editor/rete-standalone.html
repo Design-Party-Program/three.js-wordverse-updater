@@ -147,6 +147,9 @@
 		}
 
 		let sceneObjects = [];
+		// 'phone-signal' node signalKey dropdown - authored registry rows from the
+		// scene's acf.rc_signals (no live bridge in standalone mode).
+		let signalOptions = [];
 		let dirty = false;
 		let currentGraph = { version: 1, nodes: [], connections: [] };
 
@@ -211,6 +214,7 @@
 			onNodeDataChanged: () => schedulePersist(),
 			onRemoveNode: ( id ) => removeNode( id ),
 			registerWatchElement: ( id, el ) => watchElements.set( id, el ),
+			getSignalOptions: () => signalOptions,
 		} );
 
 		area.addPipe( ( context ) => {
@@ -327,6 +331,8 @@
 				titleEl.textContent = title;
 				document.title = 'Rete Interactions - ' + title;
 				sceneObjects = buildSceneObjects( scene.acf || {} );
+				signalOptions = ( scene.acf && Array.isArray( scene.acf.rc_signals ) ? scene.acf.rc_signals : [] )
+					.map( ( row ) => row && row.key ).filter( Boolean );
 				const parsed = parseReteGraph( scene.acf && scene.acf.rete_graph ) || { version: 1, nodes: [], connections: [] };
 				await loadGraph( parsed );
 				dirty = false;

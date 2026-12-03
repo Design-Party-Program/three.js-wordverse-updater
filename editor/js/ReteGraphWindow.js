@@ -21,6 +21,7 @@ import { attachReteRenderer, formatWatchValue } from './ReteGraphRenderer.js';
 import { ScopesPlugin } from './libs/rete/rete-scopes.js';
 import { readPropertyValue, applyPropertyValue, getAnimatablePropertiesForObject } from './SceneTimeline.js';
 import { ensureMidiAccess, readMidi } from './MidiRegistry.js';
+import { readSignal, signalLastTs, getSignalMeta, getSignalRegistry } from './SignalRegistry.js';
 import { ExtrudeMeshFromFont, parseFontBuffer } from './libs/ExtrudeMeshFromFont.js';
 
 let stylesInjected = false;
@@ -219,6 +220,16 @@ function ReteGraphWindow( editor ) {
 			onNodeDataChanged: () => persist(),
 			onRemoveNode: ( id ) => removeNode( id ),
 			registerWatchElement: ( id, el ) => watchElements.set( id, el ),
+			// 'phone-signal' node signalKey dropdown - registry keys from the live
+			// SignalRegistry (seeded by the bridge) with the scene's authored
+			// acf.rc_signals rows as fallback when the bridge is offline/disabled.
+			getSignalOptions: () => {
+				const live = getSignalRegistry().map( ( row ) => row.key );
+				if ( live.length ) return live;
+				const wpData = editor.scene.userData.wpData;
+				const rows = wpData && wpData.acf && Array.isArray( wpData.acf.rc_signals ) ? wpData.acf.rc_signals : [];
+				return rows.map( ( row ) => row && row.key ).filter( Boolean );
+			},
 		} );
 
 		area.addPipe( ( context ) => {
@@ -438,6 +449,14 @@ function ReteGraphWindow( editor ) {
 				return group && group.userData && group.userData.wvIsGroupContainer ? group.children.map( ( c ) => c.uuid ) : [];
 			},
 			readMidi: ( mode, channel, number ) => readMidi( mode, channel, number ),
+			// 'phone-signal' preview source (spec section 6): live values from the
+			// editor's virtual MIDI/signal bridge via SignalRegistry - reads zeros
+			// while offline/disabled, same contract as the player engine.
+			signals: {
+				get: ( key ) => readSignal( key ).value,
+				lastTs: ( key ) => signalLastTs( key ),
+				meta: ( key ) => getSignalMeta( key ),
+			},
 		} );
 
 		for ( const [ id, el ] of watchElements ) {

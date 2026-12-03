@@ -442,6 +442,40 @@ function renderNodeControls( body, node, hooks, area ) {
 		body.appendChild( row );
 	}
 
+	if ( node.type === 'phone-signal' ) {
+		const row = el( 'div', 'rete-node-controls' );
+		// Prefer a dropdown of the scene's registry keys when the host page can
+		// provide them (ReteGraphWindow/rete-standalone); plain text input otherwise
+		// so the signalKey is still editable before the registry is authored.
+		const options = ( hooks.getSignalOptions ? hooks.getSignalOptions() : [] ) || [];
+		if ( options.length ) {
+			const keys = options.includes( node.data.signalKey ) || ! node.data.signalKey
+				? options
+				: [ node.data.signalKey ].concat( options );
+			const signalSelect = select( [ '' ].concat( keys ), node.data.signalKey || '', ( v ) => {
+				node.data.signalKey = v;
+				hooks.onNodeDataChanged( node );
+			} );
+			signalSelect.title = 'Signal key from this scene\'s remote-control signals registry';
+			row.appendChild( signalSelect );
+		} else {
+			const keyInput = document.createElement( 'input' );
+			keyInput.className = 'rete-inline-control';
+			keyInput.type = 'text';
+			keyInput.style.width = '110px';
+			keyInput.placeholder = 'signal key';
+			keyInput.title = 'Signal key from this scene\'s remote-control signals registry (no registry rows found yet)';
+			keyInput.value = node.data.signalKey || '';
+			keyInput.addEventListener( 'pointerdown', ( e ) => e.stopPropagation() );
+			keyInput.addEventListener( 'change', () => {
+				node.data.signalKey = keyInput.value.trim();
+				hooks.onNodeDataChanged( node );
+			} );
+			row.appendChild( keyInput );
+		}
+		body.appendChild( row );
+	}
+
 	if ( node.type === 'play-sample' ) {
 		const row = el( 'div', 'rete-node-controls' );
 

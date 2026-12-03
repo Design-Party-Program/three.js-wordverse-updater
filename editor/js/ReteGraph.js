@@ -195,6 +195,7 @@ const NODE_DEFAULTS = {
 	'iterator-index': {},
 	'group-set': { group_uuid: '', property: 'position.y' },
 	'midi-input': { source: 'device', mode: 'note', channel: 0, number: 60 },
+	'phone-signal': { signalKey: '' },
 	switch: { condition: false, ifTrue: 1, ifFalse: 0 },
 	'play-sample': { target_uuid: '' },
 	'midi-pair-list': { pairs: [] }, // [{ uuid, number }] - wire its 'pairs' output into a 'midi-pair-loop'
@@ -511,6 +512,33 @@ const NODE_TYPES = {
 				return context.readMidiSequence ? context.readMidiSequence( data.mode, data.channel, number ) : { value: 0, gate: false };
 			}
 			return context.readMidi ? context.readMidi( data.mode, data.channel, number ) : { value: 0, gate: false };
+		},
+	},
+	// Source node reading a named signal from the scene's remote-control signals
+	// registry (REMOTE-CONTROL-SPEC.md section 6). JSON shape is fixed cross-repo:
+	// { type: 'phone-signal', data: { signalKey } }. The engine context optionally
+	// provides `signals: { get(key), lastTs(key), meta?(key) }` (in this editor backed
+	// by SignalRegistry.js, fed by the virtual MIDI/signal bridge); absent - e.g.
+	// remote control disabled or offline - every output reads 0, matching the player
+	// engine's contract in wordverse-r3f-player's reteGraphEngine.ts.
+	'phone-signal': {
+		label: 'Phone Signal',
+		description: 'Reads a named phone-controller signal from the scene\'s signals registry - value is normalized 0-1, scaled uses the registry min/max, active is 1 while any client published within the last 2s.',
+		inputs: [],
+		outputs: [ 'value', 'scaled', 'active' ],
+		compute: ( data, getInput, context ) => {
+			const signals = context.signals;
+			if ( ! signals || ! data.signalKey ) return { value: 0, scaled: 0, active: 0 };
+			const value = Number( signals.get( data.signalKey ) ) || 0;
+			const meta = signals.meta ? signals.meta( data.signalKey ) : null;
+			const min = meta && Number.isFinite( Number( meta.min ) ) ? Number( meta.min ) : 0;
+			const max = meta && Number.isFinite( Number( meta.max ) ) ? Number( meta.max ) : 1;
+			const ts = signals.lastTs ? signals.lastTs( data.signalKey ) : 0;
+			return {
+				value,
+				scaled: min + value * ( max - min ),
+				active: ts && ( Date.now() - ts ) < 2000 ? 1 : 0,
+			};
 		},
 	},
 	switch: {
