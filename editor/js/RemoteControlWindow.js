@@ -28,7 +28,7 @@ function injectStylesOnce() {
 	stylesInjected = true;
 	const style = document.createElement( 'style' );
 	style.textContent = `
-		.RemoteControlWindow-content { width: 760px; max-width: 94vw; max-height: 86vh; display: flex; flex-direction: column; padding: 0; }
+		.RemoteControlWindow-content { width: 760px; max-width: 94vw; max-height: 86vh; display: flex; flex-direction: column; padding: 0; background:#1b1b1b; color:#eee; }
 		.wvrc-header { display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid #444; flex-shrink:0; }
 		.wvrc-join-code { margin-left:auto; font-family:monospace; font-size:14px; letter-spacing:2px; color:#2fffe0; }
 		.wvrc-join-code-label { font-size:11px; color:#999; margin-right:4px; letter-spacing:normal; }
