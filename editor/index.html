@@ -90,6 +90,7 @@
 			import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
 
       import { MqttConnector } from './js/collab/mqtt/MqttConnector.js';
+      import { startVirtualMidiBridge } from './js/collab/mqtt/VirtualMidiBridge.js';
       import { RenderWordpressComponent } from './js/libs/RenderWordpressComponent.js';
       import { ExtrudeMeshFromSvg } from './js/libs/ExtrudeMeshFromSvg.js';
       import { ExtrudeMeshFromFont, parseFontBuffer } from './js/libs/ExtrudeMeshFromFont.js';
@@ -197,6 +198,13 @@
         editor.scene.name = vrSceneData.title.rendered;
         editor.scene.background = new THREE.Color(vrSceneData.acf.skycolor);
         editor.scene.userData = {...editor.scene.userData, wpData:vrSceneData};
+
+        // Virtual MIDI/signal bridge (crashcourse remote control) - strictly gated on
+        // the scene's effective remote-control config: the REST `control` field is null
+        // unless the merged site+scene config enables it (see REMOTE-CONTROL-SPEC.md).
+        // startVirtualMidiBridge() also no-ops without a broker URL and reconnects when
+        // the Remote Control panel saves a new config.
+        startVirtualMidiBridge( vrSceneData.id, vrSceneData.control || null );
 
         // Scene Timeline (Animation.js "Scene Timeline" section) - falls back to the
         // existing cutscene_duration field (or 10s) when no timeline has been authored yet
