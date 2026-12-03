@@ -10,6 +10,8 @@ import { SetRotationCommand } from './commands/SetRotationCommand.js';
 import { SetScaleCommand } from './commands/SetScaleCommand.js';
 import { SetColorCommand } from './commands/SetColorCommand.js';
 import { SidebarObjectMidiLearn } from './Sidebar.Object.MidiLearn.js';
+import { SidebarObjectHydraCollab } from './Sidebar.Object.HydraCollab.js';
+import { hydraApplyTopicForScene } from './collab/hydraCollabProtocol.js';
 import { SetShadowValueCommand } from './commands/SetShadowValueCommand.js';
 import { SetGeometryCommand } from './commands/SetGeometryCommand.js';
 import { ExtrudeMeshFromFont, parseFontBuffer } from './libs/ExtrudeMeshFromFont.js';
@@ -776,17 +778,37 @@ function SidebarObject( editor ) {
 	container.add( objectDefaultCameraRow );
 
 	const objectHydraScriptRow = new UIRow();
-	const objectHydraScript = new UITextArea().setWidth( '150px' ).setHeight( '72px' ).setFontSize( '11px' );
-	objectHydraScript.dom.style.fontFamily = 'monospace';
-	objectHydraScript.dom.placeholder = 'Hydra JS — e.g.\nosc(4,0.1,0).out(o0)';
+	// Collaborative Hydra draft editor (Sidebar.Object.HydraCollab.js): when the
+	// scene's effective control.features.collab is on it joins the same Yjs session
+	// as the phones/player; otherwise it IS the plain textarea this row always had.
+	// Exposes the same getValue()/setValue() shape, so every other call site below
+	// (image/video texture pickers, Signal Learn, the selection-refresh handler)
+	// needed no changes beyond mounting the right model on selection (see the
+	// "Refresh WV texture fields" block further down).
+	const objectHydraScript = SidebarObjectHydraCollab( editor );
 	objectHydraScriptRow.add( new UIText( 'Hydra' ).setWidth( '90px' ) );
-	objectHydraScriptRow.add( objectHydraScript );
+	objectHydraScriptRow.dom.appendChild( objectHydraScript.dom );
 	container.add( objectHydraScriptRow );
 
 	const objectHydraApplyRow = new UIRow();
 	const objectHydraApply = new UIButton( 'Apply Hydra' ).onClick( function () {
 		const code = objectHydraScript.getValue().trim();
-		if ( code ) _applyHydraTexture( editor.selected, code );
+		if ( code ) {
+			_applyHydraTexture( editor.selected, code );
+			// Broadcast the applied code as the new live script for this model so every
+			// connected phone/player picks it up immediately - entirely separate from
+			// (and in addition to) the collaborative *draft* session: typing together
+			// never changes renders by itself, only this explicit Apply does. No-op
+			// when the collab session isn't connected (features.collab off / offline).
+			const wpData = editor.scene.userData.wpData;
+			if ( wpData && wpData.id ) {
+				objectHydraScript.publishApply(
+					hydraApplyTopicForScene( wpData.id ),
+					editor.selected.uuid,
+					code
+				);
+			}
+		}
 	} );
 	objectHydraApplyRow.add( new UIText( '' ).setWidth( '90px' ) );
 	objectHydraApplyRow.add( objectHydraApply );
@@ -1627,7 +1649,7 @@ function SidebarObject( editor ) {
 		objectUserData.setBackgroundColor( '' );
 
 		// ── Refresh WV texture fields ─────────────────────────────────────────
-		objectHydraScript.setValue( object.userData.texture || '' );
+		objectHydraScript.mount( object.uuid, object.userData.texture || '' );
 		objectColorTexPicker.setValue( object.userData.colorTexture || '#ffffff' );
 		objectSceneTexLabel.setValue( object.userData.sceneTexture ? ( object.userData.sceneTextureTitle || ( 'Scene #' + object.userData.sceneTexture ) ) : '' );
 		const wvImageId = object.userData.imageTexture;
