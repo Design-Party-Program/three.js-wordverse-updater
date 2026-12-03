@@ -21,6 +21,7 @@
 // 2's `cc` notes).
 
 import { setSignalRegistry, getSignalMeta, updateSignalValue } from '../../SignalRegistry.js';
+import { connectTokenMqttClient } from './mqttTokenClient.js';
 
 class VirtualMidiInput {
 	constructor() {
@@ -76,30 +77,9 @@ function dispatchVirtualMidi( status, data1, data2 ) {
 	activeVirtualInputs.forEach( ( input ) => input.dispatch( event ) );
 }
 
-function pluginSlug() {
-	return ( typeof window !== 'undefined' && window.WORDVERSE_PLUGIN_SLUG ) || 'word-verse';
-}
-
-async function fetchMqttToken( sceneId ) {
-	const response = await fetch( `/wp-json/${ pluginSlug() }/v1/mqtt-token?scene_id=${ encodeURIComponent( sceneId ) }` );
-	if ( ! response.ok ) throw new Error( 'mqtt-token HTTP ' + response.status );
-	const data = await response.json();
-	if ( ! data || ! data.token ) throw new Error( 'mqtt-token: no token in response' );
-	return data.token;
-}
-
-// Paho's 2-arg Client(uri, clientId) form requires an explicit path on the URI -
-// normalize a configured broker URL like wss://host:8884 to wss://host:8884/mqtt
-// (Paho's own default path when built from host/port parts).
-function normalizeBrokerUri( brokerUrl ) {
-	const url = new URL( brokerUrl );
-	if ( url.protocol !== 'wss:' && url.protocol !== 'ws:' ) {
-		throw new Error( 'broker URL must be ws:// or wss://, got ' + url.protocol );
-	}
-	const port = url.port || ( url.protocol === 'wss:' ? '443' : '80' );
-	const path = ( url.pathname && url.pathname !== '/' ) ? url.pathname : '/mqtt';
-	return `${ url.protocol }//${ url.hostname }:${ port }${ path }`;
-}
+// Token fetch + broker-URL normalization live in mqttTokenClient.js, shared with the
+// collaborative Hydra sessions (Sidebar.Object.HydraCollab.js) so every remote-control
+// feature uses the identical token-auth gated connection path.
 
 class VirtualMidiBridge {
 	#mqtt = null;
@@ -127,52 +107,27 @@ class VirtualMidiBridge {
 			// Effective remote control disabled (or no broker configured): stay offline.
 			return;
 		}
-		if ( typeof Paho === 'undefined' || ! Paho.MQTT ) {
-			console.warn( 'VirtualMidiBridge: Paho MQTT library not loaded, staying offline' );
-			return;
-		}
 
 		installVirtualMidiAccessPolyfill();
 		setSignalRegistry( control.signals || [] );
 
-		let uri;
+		// connectTokenMqttClient fetches a fresh short-lived token on every
+		// (re)connect attempt, so an expiry-triggered disconnect heals itself.
+		let client;
 		try {
-			uri = normalizeBrokerUri( control.broker.url );
+			client = await connectTokenMqttClient( control, this.#vrPostId, 'midi' );
 		} catch ( err ) {
-			console.warn( 'VirtualMidiBridge: invalid broker URL in remote-control config', err );
+			console.warn( 'VirtualMidiBridge: MQTT connect failed, retrying later -', err.message );
+			this.#scheduleReconnect();
+			return;
+		}
+		if ( this.#stopped ) {
+			try { client.disconnect(); } catch ( e ) { /* already gone */ }
 			return;
 		}
 
-		const options = {
-			timeout: 10,
-			onSuccess: () => {
-				this.#retryDelayMs = 5000;
-				this.#mqtt.subscribe( this.#midiTopic );
-				this.#mqtt.subscribe( this.#signalTopicPrefix + '+' );
-				console.log( `VirtualMidiBridge: connected, listening on ${ this.#midiTopic } + ${ this.#signalTopicPrefix }+` );
-			},
-			onFailure: ( err ) => {
-				console.warn( 'VirtualMidiBridge: MQTT connect failed', err && err.errorMessage );
-				this.#scheduleReconnect();
-			},
-		};
-
-		// Tokens are short-lived (1h) - fetched fresh on every (re)connect attempt, so
-		// an expiry-triggered disconnect heals itself on the next reconnect.
-		if ( control.broker.auth === 'token' ) {
-			try {
-				options.userName = 'token';
-				options.password = await fetchMqttToken( this.#vrPostId );
-			} catch ( err ) {
-				console.warn( 'VirtualMidiBridge: could not fetch MQTT token, staying offline', err );
-				this.#scheduleReconnect();
-				return;
-			}
-		}
-		if ( this.#stopped ) return;
-
-		const clientId = 'wordverse-editor-midi-' + Math.floor( Math.random() * 100000 );
-		this.#mqtt = new Paho.MQTT.Client( uri, clientId );
+		this.#mqtt = client;
+		this.#retryDelayMs = 5000;
 		this.#mqtt.onMessageArrived = ( msg ) => this.#onMessage( msg );
 		this.#mqtt.onConnectionLost = ( responseObject ) => {
 			if ( responseObject && responseObject.errorCode !== 0 ) {
@@ -180,7 +135,9 @@ class VirtualMidiBridge {
 			}
 			this.#scheduleReconnect();
 		};
-		this.#mqtt.connect( options );
+		this.#mqtt.subscribe( this.#midiTopic );
+		this.#mqtt.subscribe( this.#signalTopicPrefix + '+' );
+		console.log( `VirtualMidiBridge: connected, listening on ${ this.#midiTopic } + ${ this.#signalTopicPrefix }+` );
 	}
 
 	disconnect() {
