@@ -21,7 +21,7 @@ import { attachReteRenderer, formatWatchValue } from './ReteGraphRenderer.js';
 import { ScopesPlugin } from './libs/rete/rete-scopes.js';
 import { readPropertyValue, applyPropertyValue, getAnimatablePropertiesForObject } from './SceneTimeline.js';
 import { ensureMidiAccess, readMidi } from './MidiRegistry.js';
-import { readSignal, signalLastTs, getSignalMeta, getSignalRegistry } from './SignalRegistry.js';
+import { readSignal, signalLastTs, getSignalMeta, getSignalRegistry, getRawSignalValue } from './SignalRegistry.js';
 import { ExtrudeMeshFromFont, parseFontBuffer } from './libs/ExtrudeMeshFromFont.js';
 
 let stylesInjected = false;
@@ -456,6 +456,7 @@ function ReteGraphWindow( editor ) {
 				get: ( key ) => readSignal( key ).value,
 				lastTs: ( key ) => signalLastTs( key ),
 				meta: ( key ) => getSignalMeta( key ),
+				getRaw: ( key ) => getRawSignalValue( key ),
 			},
 		} );
 

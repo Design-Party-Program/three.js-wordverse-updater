@@ -15,6 +15,18 @@
 // (e.g. a Timeline track and a Rete oscillator both targeting the same object's position.x).
 import { evaluateTrack, wrapTrackTime, wrapMasterTime, liftTimelineToNodes } from './SceneTimeline.js';
 
+// Quantizes a normalized (0-1) color channel the same way the MIDI CC mirror does (a
+// standard 7-bit 0-127 byte, see collab/mqtt/VirtualMidiBridge.js), then doubles it to
+// a 0-254 range so the 'phone-signal' node's hex preview matches the actual MIDI
+// resolution a receiving light/fixture would see, rather than a smoother float-derived
+// color the hardware can never produce. Kept in sync with reteGraphEngine.ts's copy.
+function quantizeColorByte( normalized ) {
+	return Math.round( Math.min( 1, Math.max( 0, normalized ) ) * 127 ) * 2;
+}
+function rgbToHex( r, g, b ) {
+	return '#' + [ r, g, b ].map( ( n ) => Math.max( 0, Math.min( 255, n ) ).toString( 16 ).padStart( 2, '0' ) ).join( '' );
+}
+
 function uuidv4() {
 	return '10000000-1000-4000-8000-100000000000'.replace( /[018]/g, c =>
 		( +c ^ crypto.getRandomValues( new Uint8Array( 1 ) )[ 0 ] & 15 >> +c / 4 ).toString( 16 )
@@ -517,27 +529,34 @@ const NODE_TYPES = {
 	// Source node reading a named signal from the scene's remote-control signals
 	// registry (REMOTE-CONTROL-SPEC.md section 6). JSON shape is fixed cross-repo:
 	// { type: 'phone-signal', data: { signalKey } }. The engine context optionally
-	// provides `signals: { get(key), lastTs(key), meta?(key) }` (in this editor backed
-	// by SignalRegistry.js, fed by the virtual MIDI/signal bridge); absent - e.g.
-	// remote control disabled or offline - every output reads 0, matching the player
-	// engine's contract in wordverse-r3f-player's reteGraphEngine.ts.
+	// provides `signals: { get(key), lastTs(key), meta?(key), getRaw?(key) }` (in this
+	// editor backed by SignalRegistry.js, fed by the virtual MIDI/signal bridge); absent
+	// - e.g. remote control disabled or offline - every output reads 0, matching the
+	// player engine's contract in wordverse-r3f-player's reteGraphEngine.ts.
 	'phone-signal': {
 		label: 'Phone Signal',
-		description: 'Reads a named phone-controller signal from the scene\'s signals registry - value is normalized 0-1, scaled uses the registry min/max, active is 1 while any client published within the last 2s.',
+		description: 'Reads a named phone-controller signal from the scene\'s signals registry - value is normalized 0-1, scaled uses the registry min/max, active is 1 while any client published within the last 2s. For `hsv`-type signals (wire shape {r,g,b}), r/g/b are each a 0-254 value (quantized to the same 7-bit MIDI resolution as the CC mirror, then doubled) and hex is the resulting "#RRGGBB" string - wire hex straight into a Set Property targeting color_texture.',
 		inputs: [],
-		outputs: [ 'value', 'scaled', 'active' ],
+		outputs: [ 'value', 'scaled', 'active', 'r', 'g', 'b', 'hex' ],
 		compute: ( data, getInput, context ) => {
 			const signals = context.signals;
-			if ( ! signals || ! data.signalKey ) return { value: 0, scaled: 0, active: 0 };
+			if ( ! signals || ! data.signalKey ) return { value: 0, scaled: 0, active: 0, r: 0, g: 0, b: 0, hex: '#000000' };
 			const value = Number( signals.get( data.signalKey ) ) || 0;
 			const meta = signals.meta ? signals.meta( data.signalKey ) : null;
 			const min = meta && Number.isFinite( Number( meta.min ) ) ? Number( meta.min ) : 0;
 			const max = meta && Number.isFinite( Number( meta.max ) ) ? Number( meta.max ) : 1;
 			const ts = signals.lastTs ? signals.lastTs( data.signalKey ) : 0;
+			const raw = signals.getRaw ? signals.getRaw( data.signalKey ) : undefined;
+			const isColor = !! raw && typeof raw === 'object' && 'r' in raw;
+			const r = isColor ? quantizeColorByte( raw.r ) : 0;
+			const g = isColor ? quantizeColorByte( raw.g ) : 0;
+			const b = isColor ? quantizeColorByte( raw.b ) : 0;
 			return {
 				value,
 				scaled: min + value * ( max - min ),
 				active: ts && ( Date.now() - ts ) < 2000 ? 1 : 0,
+				r, g, b,
+				hex: rgbToHex( r, g, b ),
 			};
 		},
 	},

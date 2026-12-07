@@ -204,7 +204,12 @@ class VirtualMidiBridge {
 		const note = ( row.note === 0 || row.note ) && row.note !== '' ? Number( row.note ) : null;
 
 		if ( cc !== null && Number.isFinite( cc ) ) {
-			if ( value && typeof value === 'object' ) {
+			if ( row.type === 'hsv' && value && typeof value === 'object' && 'r' in value ) {
+				// hsv: cc carries R, cc+1 carries G, cc+2 carries B (spec section 2).
+				dispatchVirtualMidi( 0xb0, cc, Math.round( clamp01( value.r ) * 127 ) );
+				if ( cc + 1 <= 127 ) dispatchVirtualMidi( 0xb0, cc + 1, Math.round( clamp01( value.g ) * 127 ) );
+				if ( cc + 2 <= 127 ) dispatchVirtualMidi( 0xb0, cc + 2, Math.round( clamp01( value.b ) * 127 ) );
+			} else if ( value && typeof value === 'object' ) {
 				// xy: cc carries x, cc + 1 carries y (spec section 2).
 				dispatchVirtualMidi( 0xb0, cc, Math.round( clamp01( value.x ) * 127 ) );
 				if ( cc + 1 <= 127 ) dispatchVirtualMidi( 0xb0, cc + 1, Math.round( clamp01( value.y ) * 127 ) );

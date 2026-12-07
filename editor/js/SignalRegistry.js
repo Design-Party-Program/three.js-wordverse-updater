@@ -74,6 +74,13 @@ function signalLastTs( key ) {
 	return entry ? entry.ts : 0;
 }
 
+// Full wire shape (number | {x,y} | {r,g,b}), undefined if never published - backs the
+// 'phone-signal' node's r/g/b/hex outputs for `hsv` signals (see ReteGraph.js).
+function getRawSignalValue( key ) {
+	const entry = values.get( String( key ) );
+	return entry ? entry.value : undefined;
+}
+
 // Signal Learn support: notified on every incoming signal message so the wizard can
 // show which named signal is currently being wiggled. Returns an unsubscribe fn.
 function onSignalActivity( listener ) {
@@ -88,5 +95,6 @@ export {
 	updateSignalValue,
 	readSignal,
 	signalLastTs,
+	getRawSignalValue,
 	onSignalActivity,
 };

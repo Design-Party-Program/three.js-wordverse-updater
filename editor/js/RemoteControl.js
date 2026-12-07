@@ -26,7 +26,7 @@ const FEATURE_FLAGS = [
 
 const TRI_STATE_VALUES = [ 'inherit', 'on', 'off' ];
 const COLLAB_APPLY_VALUES = [ 'inherit', 'conductor', 'editor', 'anyone' ];
-const SIGNAL_TYPES = [ 'fader', 'toggle', 'xy', 'tilt' ];
+const SIGNAL_TYPES = [ 'fader', 'toggle', 'xy', 'tilt', 'hsv' ];
 
 const SIGNAL_KEY_PATTERN = /^[a-z0-9]([a-z0-9_-]*[a-z0-9])?$/;
 
@@ -102,6 +102,9 @@ function validateSignals( rows ) {
 		}
 		if ( row.cc !== null && row.type === 'xy' && row.cc > 126 ) {
 			errors.push( `${ label }: xy signals use cc and cc+1, so cc must be 0-126.` );
+		}
+		if ( row.cc !== null && row.type === 'hsv' && row.cc > 125 ) {
+			errors.push( `${ label }: hsv signals use cc, cc+1 and cc+2 (R/G/B), so cc must be 0-125.` );
 		}
 		if ( row.note !== null && ( row.note < 0 || row.note > 127 ) ) {
 			errors.push( `${ label }: note must be 0-127 (or empty).` );

@@ -203,7 +203,7 @@ function RemoteControlWindow( editor ) {
 
 		const hint = document.createElement( 'div' );
 		hint.className = 'wvrc-hint';
-		hint.textContent = 'Named signals the phone controller board renders. Wire values are normalized 0-1; min/max/default describe the engineering range. cc/note optionally mirror a signal as MIDI for Hydra scripts and midi-input nodes (xy uses cc and cc+1).';
+		hint.textContent = 'Named signals the phone controller board renders. Wire values are normalized 0-1; min/max/default describe the engineering range. cc/note optionally mirror a signal as MIDI for Hydra scripts and midi-input nodes (xy uses cc and cc+1; hsv uses cc, cc+1, cc+2 for R/G/B). hsv also exposes r/g/b (0-254) and hex outputs on its Rete \u2018Phone Signal\u2019 node, for driving an object\u2019s color_texture directly.';
 		body.appendChild( hint );
 
 		body.appendChild( renderSignalsTable() );
