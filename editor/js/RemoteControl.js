@@ -65,7 +65,13 @@ function normalizeSignalRow( row ) {
 	return {
 		key: slugifySignalKey( row.key ),
 		label: String( row.label || '' ),
-		type: SIGNAL_TYPES.includes( row.type ) ? row.type : 'fader',
+		// Round-trip whatever type string is already there, even one this particular
+		// client doesn't recognize (e.g. a type added after this page was loaded) -
+		// coercing an unknown value down to 'fader' silently destroyed data the first
+		// time a stale/pre-deploy client saved an 'hsv' row. Only an actually-empty
+		// type (a brand new row, or the dropdown explicitly set to a known value)
+		// falls back to 'fader'.
+		type: String( row.type || '' ) || 'fader',
 		min: num( row.min, 0 ),
 		max: num( row.max, 1 ),
 		default: num( row.default, 0 ),
