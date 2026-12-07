@@ -62,15 +62,21 @@ function ensureSequenceLoaded( url ) {
 
 // Advances the sequence's playhead by `deltaSeconds` and applies every event crossed.
 // Call once per frame per scene (the scene only ever has one midi_sequence_file).
+// Returns the events actually applied this call (including any loop-wrap re-application
+// from position 0) - mirrors the player's TS port (midiSequenceRegistry.ts) exactly,
+// even though nothing in this editor-side preview currently consumes the return value
+// (there's no MQTT broadcast from the authoring iframe).
 function tickMidiSequence( url, deltaSeconds, loop ) {
 	const entry = ensureSequenceLoaded( url );
-	if ( ! entry || ! entry.parsed ) return;
+	if ( ! entry || ! entry.parsed ) return [];
 	const events = entry.parsed.events;
 	const duration = entry.parsed.duration;
+	const applied = [];
 
 	entry.playhead += deltaSeconds;
 	while ( entry.eventIndex < events.length && events[ entry.eventIndex ].time <= entry.playhead ) {
 		applyEvent( entry, events[ entry.eventIndex ] );
+		applied.push( events[ entry.eventIndex ] );
 		entry.eventIndex++;
 	}
 
@@ -80,9 +86,12 @@ function tickMidiSequence( url, deltaSeconds, loop ) {
 		clearNoteState( entry );
 		while ( entry.eventIndex < events.length && events[ entry.eventIndex ].time <= entry.playhead ) {
 			applyEvent( entry, events[ entry.eventIndex ] );
+			applied.push( events[ entry.eventIndex ] );
 			entry.eventIndex++;
 		}
 	}
+
+	return applied;
 }
 
 function readMidiSequence( url, mode, channel, number ) {
