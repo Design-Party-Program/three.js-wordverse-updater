@@ -189,38 +189,46 @@ class VirtualMidiBridge {
 			const key = ( parsed && typeof parsed.key === 'string' && parsed.key ) ? parsed.key : topicKey;
 			if ( ! key || key.indexOf( '/' ) !== - 1 ) return;
 			updateSignalValue( key, parsed.value, parsed.ts );
-			this.#mirrorSignalToMidi( key, parsed.value );
+			this.#mirrorSignalToMidi( key, parsed.value, parsed.channel );
 		}
 	}
 
 	// Re-emit a registry signal as MIDI per its row's cc/note mirror config so Hydra
 	// scripts (hydraInstance.ccN) and Rete 'midi-input' nodes see phone signals too.
-	#mirrorSignalToMidi( key, value ) {
+	// `channel` (1-16, from the signal message's optional `channel` field - spec §3,
+	// set from the sending phone's own jam bank) attributes this mirror to the same
+	// MIDI channel that phone's direct legacy-lane publishes already use; absent falls
+	// back to channel 0 (status byte unmodified), same as before this field existed.
+	#mirrorSignalToMidi( key, value, channel ) {
 		const row = getSignalMeta( key );
 		if ( ! row ) return;
 
 		const clamp01 = ( v ) => Math.min( 1, Math.max( 0, Number( v ) || 0 ) );
 		const cc = ( row.cc === 0 || row.cc ) && row.cc !== '' ? Number( row.cc ) : null;
 		const note = ( row.note === 0 || row.note ) && row.note !== '' ? Number( row.note ) : null;
+		const ch = Number.isFinite( Number( channel ) ) && Number( channel ) >= 1 ? ( Number( channel ) - 1 ) & 0x0f : 0;
+		const ccStatus = 0xb0 | ch;
+		const noteOnStatus = 0x90 | ch;
+		const noteOffStatus = 0x80 | ch;
 
 		if ( cc !== null && Number.isFinite( cc ) ) {
 			if ( row.type === 'hsv' && value && typeof value === 'object' && 'r' in value ) {
 				// hsv: cc carries R, cc+1 carries G, cc+2 carries B (spec section 2).
-				dispatchVirtualMidi( 0xb0, cc, Math.round( clamp01( value.r ) * 127 ) );
-				if ( cc + 1 <= 127 ) dispatchVirtualMidi( 0xb0, cc + 1, Math.round( clamp01( value.g ) * 127 ) );
-				if ( cc + 2 <= 127 ) dispatchVirtualMidi( 0xb0, cc + 2, Math.round( clamp01( value.b ) * 127 ) );
+				dispatchVirtualMidi( ccStatus, cc, Math.round( clamp01( value.r ) * 127 ) );
+				if ( cc + 1 <= 127 ) dispatchVirtualMidi( ccStatus, cc + 1, Math.round( clamp01( value.g ) * 127 ) );
+				if ( cc + 2 <= 127 ) dispatchVirtualMidi( ccStatus, cc + 2, Math.round( clamp01( value.b ) * 127 ) );
 			} else if ( value && typeof value === 'object' ) {
 				// xy: cc carries x, cc + 1 carries y (spec section 2).
-				dispatchVirtualMidi( 0xb0, cc, Math.round( clamp01( value.x ) * 127 ) );
-				if ( cc + 1 <= 127 ) dispatchVirtualMidi( 0xb0, cc + 1, Math.round( clamp01( value.y ) * 127 ) );
+				dispatchVirtualMidi( ccStatus, cc, Math.round( clamp01( value.x ) * 127 ) );
+				if ( cc + 1 <= 127 ) dispatchVirtualMidi( ccStatus, cc + 1, Math.round( clamp01( value.y ) * 127 ) );
 			} else {
-				dispatchVirtualMidi( 0xb0, cc, Math.round( clamp01( value ) * 127 ) );
+				dispatchVirtualMidi( ccStatus, cc, Math.round( clamp01( value ) * 127 ) );
 			}
 		}
 
 		if ( note !== null && Number.isFinite( note ) && row.type === 'toggle' && ! ( value && typeof value === 'object' ) ) {
 			const on = clamp01( value ) >= 0.5;
-			dispatchVirtualMidi( on ? 0x90 : 0x80, note, on ? 127 : 0 );
+			dispatchVirtualMidi( on ? noteOnStatus : noteOffStatus, note, on ? 127 : 0 );
 		}
 	}
 }
