@@ -535,12 +535,14 @@ const NODE_TYPES = {
 	// player engine's contract in wordverse-r3f-player's reteGraphEngine.ts.
 	'phone-signal': {
 		label: 'Phone Signal',
-		description: 'Reads a named phone-controller signal from the scene\'s signals registry - value is normalized 0-1, scaled uses the registry min/max, active is 1 while any client published within the last 2s. For `hsv`-type signals (wire shape {r,g,b}), r/g/b are each a 0-254 value (quantized to the same 7-bit MIDI resolution as the CC mirror, then doubled) and hex is the resulting "#RRGGBB" string - wire hex straight into a Set Property targeting color_texture.',
+		description: 'Reads a named phone-controller signal from the scene\'s signals registry - value is normalized 0-1, scaled uses the registry min/max, active is 1 while any client published within the last 2s. For `hsv`-type signals (wire shape {r,g,b}), r/g/b are each a 0-254 value (quantized to the same 7-bit MIDI resolution as the CC mirror, then doubled) and hex is the resulting "#RRGGBB" string - wire hex straight into a Set Property targeting color_texture. Before any phone has published a color, r/g/b/hex are undefined (not black) so a wired Set Property leaves the object\'s authored default color alone.',
 		inputs: [],
 		outputs: [ 'value', 'scaled', 'active', 'r', 'g', 'b', 'hex' ],
 		compute: ( data, getInput, context ) => {
 			const signals = context.signals;
-			if ( ! signals || ! data.signalKey ) return { value: 0, scaled: 0, active: 0, r: 0, g: 0, b: 0, hex: '#000000' };
+			if ( ! signals || ! data.signalKey ) {
+				return { value: 0, scaled: 0, active: 0, r: undefined, g: undefined, b: undefined, hex: undefined };
+			}
 			const value = Number( signals.get( data.signalKey ) ) || 0;
 			const meta = signals.meta ? signals.meta( data.signalKey ) : null;
 			const min = meta && Number.isFinite( Number( meta.min ) ) ? Number( meta.min ) : 0;
@@ -548,15 +550,15 @@ const NODE_TYPES = {
 			const ts = signals.lastTs ? signals.lastTs( data.signalKey ) : 0;
 			const raw = signals.getRaw ? signals.getRaw( data.signalKey ) : undefined;
 			const isColor = !! raw && typeof raw === 'object' && 'r' in raw;
-			const r = isColor ? quantizeColorByte( raw.r ) : 0;
-			const g = isColor ? quantizeColorByte( raw.g ) : 0;
-			const b = isColor ? quantizeColorByte( raw.b ) : 0;
+			const r = isColor ? quantizeColorByte( raw.r ) : undefined;
+			const g = isColor ? quantizeColorByte( raw.g ) : undefined;
+			const b = isColor ? quantizeColorByte( raw.b ) : undefined;
 			return {
 				value,
 				scaled: min + value * ( max - min ),
 				active: ts && ( Date.now() - ts ) < 2000 ? 1 : 0,
 				r, g, b,
-				hex: rgbToHex( r, g, b ),
+				hex: isColor ? rgbToHex( r, g, b ) : undefined,
 			};
 		},
 	},
