@@ -969,22 +969,55 @@ function SidebarObject( editor ) {
 		img.src = imageUrl;
 	}
 
-	// ── helper: pick a WP video and auto-generate Hydra script ──────────────
+	// ── helper: pick a WP video and apply it as a plain (non-Hydra) texture ──
+	// Deliberately does NOT route through _applyHydraTexture/initVideo() - a Hydra
+	// script needs its own WebGL context per object, and browsers cap the total
+	// number of contexts per page, so several video-textured objects would
+	// silently start losing their canvas. A plain <video> + THREE.VideoTexture
+	// has no such limit. If you actually want Hydra effects on top of a video,
+	// type `s0.initVideo("<url>")...out()` directly into the Hydra textarea below
+	// instead - that path is untouched and still works exactly as before.
 	function _applyVideoTexture( object, videoUrl ) {
 		if ( ! object ) return;
 		const root = _resolveTextureRoot( object );
-		objectVideoTexLabel.setValue( '' );
 		if ( ! videoUrl ) {
 			root.userData.videoTexture = '';
+			objectVideoTexLabel.setValue( '' );
+			editor.sendMqtt( 'setObjectTexture', { uuid: object.uuid, imageTexture: '', texture: '', videoTexture: '', colorTexture: '', sceneTexture: '' } );
 			return;
 		}
 		root.userData.videoTexture = videoUrl;
+		root.userData.texture = '';
+		root.userData.imageTexture = '';
+		root.userData.colorTexture = '';
+		root.userData.sceneTexture = '';
+		objectHydraScript.setValue( '' );
 		objectVideoTexLabel.setValue( videoUrl.split( '/' ).pop() );
-		var code =
-			's0.initVideo("' + videoUrl + '")\n' +
-			'src(s0).rotate(Math.PI).out(o0)';
-		objectHydraScript.setValue( code );
-		_applyHydraTexture( object, code, videoUrl );
+		objectImageTexPreviewImg.style.display = 'none';
+		objectImageTexPreviewImg.src = '';
+		objectColorTexPicker.setValue( '#ffffff' );
+		objectSceneTexLabel.setValue( '' );
+		editor.sendMqtt( 'setObjectTexture', { uuid: object.uuid, imageTexture: '', texture: '', videoTexture: videoUrl, colorTexture: '', sceneTexture: '' } );
+
+		// Live preview: a plain <video> + THREE.VideoTexture, mirroring the
+		// player's VrModelPrimitiveVideo/VrModelGLTFVideo - no Hydra canvas,
+		// no extra WebGL context.
+		var video = document.createElement( 'video' );
+		video.crossOrigin = 'anonymous';
+		video.src = videoUrl;
+		video.loop = true;
+		video.muted = true;
+		video.playsInline = true;
+		video.play().catch( function ( err ) { console.warn( 'video texture play failed:', err ); } );
+		var tex = new THREE.VideoTexture( video );
+		tex.minFilter = THREE.LinearFilter;
+		tex.magFilter = THREE.LinearFilter;
+		object.traverse( function ( child ) {
+			if ( child.isMesh ) {
+				child.material = new THREE.MeshPhongMaterial( { map: tex, side: THREE.DoubleSide } );
+			}
+		} );
+		editor.signals.sceneGraphChanged.dispatch();
 	}
 
 	// ── helper: apply a flat color as the material (clears image/video/hydra) ──
