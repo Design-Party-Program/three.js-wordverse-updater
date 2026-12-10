@@ -1703,10 +1703,26 @@ function SidebarObject( editor ) {
 			objectImageTexPreviewImg.style.display = 'none';
 			objectImageTexPreviewImg.src = '';
 		}
-		// Use stored videoTexture; fall back to extracting it from the hydra code
-		const wvVideoUrl = object.userData.videoTexture
-			|| _extractVideoFromHydra( object.userData.texture );
-		objectVideoTexLabel.setValue( wvVideoUrl ? wvVideoUrl.split( '/' ).pop() : '' );
+		// videoTexture can be either a resolved URL (freshly picked this session, or
+		// read via acf_format=standard elsewhere) or a raw WP attachment ID (this
+		// editor's own scene fetch in index.html doesn't pass acf_format=standard, so
+		// a 'file' field's return_format:url setting isn't applied there) - resolve an
+		// ID the same way imageTexture does above. Falls back to extracting a URL from
+		// the Hydra script if videoTexture itself is unset.
+		const wvVideoRaw = object.userData.videoTexture;
+		if ( typeof wvVideoRaw === 'string' && wvVideoRaw ) {
+			objectVideoTexLabel.setValue( wvVideoRaw.split( '/' ).pop() );
+		} else if ( wvVideoRaw ) {
+			fetch( '/wp-json/wp/v2/media/' + wvVideoRaw )
+				.then( function ( r ) { return r.json(); } )
+				.then( function ( d ) {
+					objectVideoTexLabel.setValue( d && d.source_url ? d.source_url.split( '/' ).pop() : '' );
+				} )
+				.catch( function () { objectVideoTexLabel.setValue( '' ); } );
+		} else {
+			const wvExtractedVideoUrl = _extractVideoFromHydra( object.userData.texture );
+			objectVideoTexLabel.setValue( wvExtractedVideoUrl ? wvExtractedVideoUrl.split( '/' ).pop() : '' );
+		}
 
 		updateTransformRows( object );
 
