@@ -474,6 +474,50 @@ Editor.prototype = {
 				});
 		}
 
+		// ── videoTexture: plain <video> + VideoTexture, no Hydra/no extra WebGL
+		// context (mirrors the r3f player's VrModelPrimitiveVideo/VrModelGLTFVideo/
+		// VrModelSvgExtrude/VrModelTextExtrude). meta.videoTexture can be either a
+		// resolved URL (freshly picked this session) or a raw WP attachment ID (this
+		// editor's own scene fetch doesn't use acf_format=standard, so a 'file'
+		// field's return_format:url isn't applied there) - resolve an ID via the
+		// media endpoint first, same as imageTexture just above.
+		if (meta.videoTexture) {
+			const _applyVideoMaterial = function(videoUrl) {
+				const video = document.createElement('video');
+				video.crossOrigin = 'anonymous';
+				video.src = videoUrl;
+				video.loop = true;
+				video.muted = true;
+				video.playsInline = true;
+				video.play().catch(function(err) { console.warn('videoTexture: play failed', err); });
+				const videoTex = new THREE.VideoTexture(video);
+				object.traverse(function(child) {
+					if (child.isMesh) {
+						child.material = new THREE.MeshPhongMaterial({ map: videoTex, side: THREE.DoubleSide });
+						child.material.needsUpdate = true;
+					}
+				});
+				( function frameLoop() { videoTex.needsUpdate = true; requestAnimationFrame(frameLoop); } )();
+				scope.signals.sceneGraphChanged.dispatch();
+			};
+			if (typeof meta.videoTexture === 'string') {
+				_applyVideoMaterial(meta.videoTexture);
+			} else {
+				fetch('/wp-json/wp/v2/media/' + meta.videoTexture)
+					.then(function(r) { return r.json(); })
+					.then(function(mediaData) {
+						if (!mediaData || !mediaData.source_url) {
+							console.warn('videoTexture: media lookup returned no source_url', meta.videoTexture, mediaData);
+							return;
+						}
+						_applyVideoMaterial(mediaData.source_url);
+					})
+					.catch(function(err) {
+						console.error('videoTexture: WP media fetch failed', err);
+					});
+			}
+		}
+
 		// ── texture: Hydra JS string → offscreen canvas → animated CanvasTexture ──
 		if (meta.texture) {
 			(async function(textureCode) {
