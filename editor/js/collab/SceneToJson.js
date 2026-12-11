@@ -1,3 +1,4 @@
+import { serializeFog } from './../SceneFog.js';
 
   const sceneToJson = () => {
       const vrModels = [];
@@ -186,6 +187,7 @@
         vrModels, lights, primitives, wpElements, groups, cameras,
         timeline: editor.scene.userData.timeline || { duration: 10, nodes: [], bases: {} },
         reteGraph: editor.scene.userData.reteGraph || { version: 1, nodes: [], connections: [] },
+        fog: serializeFog( editor.scene.fog ),
       }
     }
 

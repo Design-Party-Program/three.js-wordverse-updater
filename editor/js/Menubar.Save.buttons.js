@@ -1,4 +1,5 @@
 import { UIPanel, UIButton } from './libs/ui.js';
+import { serializeFog } from './SceneFog.js';
 
 function MenubarSaveButtons( editor ) {
 
@@ -295,6 +296,8 @@ function MenubarSaveButtons( editor ) {
               groups: groups,
               cameras: cameras,
               skycolor: `#${editor.scene.background.getHexString()}`,
+              // Scene fog (Sidebar.Scene.js) - JSON string, "" when fog is off; see SceneFog.js
+              fog: serializeFog( editor.scene.fog ),
               // Scene Timeline (Animation.js "Scene Timeline" section); cutscene_duration
               // stays the single source of truth for the timeline's total duration
               timeline: JSON.stringify( editor.scene.userData.timeline || { duration: 10, nodes: [], bases: {} } ),

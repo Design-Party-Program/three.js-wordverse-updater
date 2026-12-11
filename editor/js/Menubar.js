@@ -18,6 +18,7 @@ import { MenubarSvg } from './Menubar.Svg.js';
 import { MenubarText } from './Menubar.Text.js';
 import { MenubarConnectionStatus } from './Menubar.ConnectionStatus.js';
 import { MenubarRender } from './Menubar.Render.js';
+import { MenubarPlayerLinks } from './Menubar.PlayerLinks.js';
 function Menubar( editor, mqttConnection ) {
 
 	const container = new UIPanel();
@@ -28,6 +29,7 @@ function Menubar( editor, mqttConnection ) {
 	container.add( new MenubarSaveButtons( editor ) );
 	container.add( new MenubarUndoRedo( editor ) );
 	container.add( new MenubarRender( editor ) );
+	container.add( new MenubarPlayerLinks( editor ) );
 
   // add a button for save / upload with picture: images/controls/Font_Awesome_5_solid_cloud-upload-alt
 	

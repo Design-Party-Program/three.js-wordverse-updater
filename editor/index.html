@@ -103,6 +103,7 @@
       import { SetScaleCommand } from './js/commands/SetScaleCommand.js';
       import { parseTimeline } from './js/SceneTimeline.js';
       import { parseReteGraph } from './js/ReteGraph.js';
+      import { applyFogToEditor } from './js/SceneFog.js';
 
 
 			window.URL = window.URL || window.webkitURL;
@@ -199,6 +200,7 @@
         const vrSceneData = vrPostId ? vrScenesData : vrScenesData[0];
         editor.scene.name = vrSceneData.title.rendered;
         editor.scene.background = new THREE.Color(vrSceneData.acf.skycolor);
+        applyFogToEditor( editor, vrSceneData.acf.fog );
         editor.scene.userData = {...editor.scene.userData, wpData:vrSceneData};
 
         // Virtual MIDI/signal bridge (crashcourse remote control) - strictly gated on
