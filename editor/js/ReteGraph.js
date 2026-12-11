@@ -324,10 +324,10 @@ const NODE_TYPES = {
 	},
 	'property-get': {
 		label: 'Get Property',
-		description: 'Reads a live property off a chosen scene object.',
+		description: 'Reads a live property off a chosen scene object. Nested inside a Set Group Property node with no target chosen, it reads the current member.',
 		inputs: [],
 		outputs: [ 'value' ],
-		compute: ( data, getInput, context ) => ( { value: context.readProperty( data.target_uuid, data.property ) } ),
+		compute: ( data, getInput, context ) => ( { value: context.readProperty( data.target_uuid || context.iteratorUuid, data.property ) } ),
 	},
 	'property-set': {
 		label: 'Set Property',
