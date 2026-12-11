@@ -54,11 +54,32 @@ function toScalar( value ) {
 	return Number.isFinite( n ) ? n : 0;
 }
 
+// `choice` signals (a pickable list of plain string values): the current pick resolved
+// against the registry row's `values`; before any pick it is the first list value.
+// Returns undefined for any other signal type. index is -1 if the published value is no
+// longer in the list.
+function getChoiceReading( key ) {
+	const row = meta.get( String( key ) );
+	if ( ! row || row.type !== 'choice' ) return undefined;
+	const list = Array.isArray( row.values ) ? row.values.map( String ) : [];
+	const entry = values.get( String( key ) );
+	const value = entry && typeof entry.value === 'string' ? entry.value : ( list[ 0 ] !== undefined ? list[ 0 ] : '' );
+	return { value, index: list.indexOf( value ), count: list.length };
+}
+
 // Snapshot for the 'phone-signal' node: { value (normalized 0-1), scaled
 // (denormalized via the registry row's min/max), active (1 while fresh) }.
 function readSignal( key ) {
 	const entry = values.get( String( key ) );
 	const row = meta.get( String( key ) );
+	const choice = getChoiceReading( key );
+	if ( choice ) {
+		return {
+			value: choice.count > 1 ? Math.max( 0, choice.index ) / ( choice.count - 1 ) : 0,
+			scaled: Math.max( 0, choice.index ),
+			active: entry && ( Date.now() - entry.ts ) < ACTIVE_WINDOW_MS ? 1 : 0,
+		};
+	}
 	const value = entry ? Math.min( 1, Math.max( 0, toScalar( entry.value ) ) ) : 0;
 	const min = row && Number.isFinite( Number( row.min ) ) ? Number( row.min ) : 0;
 	const max = row && Number.isFinite( Number( row.max ) ) ? Number( row.max ) : 1;
@@ -96,5 +117,6 @@ export {
 	readSignal,
 	signalLastTs,
 	getRawSignalValue,
+	getChoiceReading,
 	onSignalActivity,
 };

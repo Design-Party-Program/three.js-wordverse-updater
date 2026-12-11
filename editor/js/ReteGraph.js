@@ -26,6 +26,13 @@ function quantizeColorByte( normalized ) {
 function rgbToHex( r, g, b ) {
 	return '#' + [ r, g, b ].map( ( n ) => Math.max( 0, Math.min( 255, n ) ).toString( 16 ).padStart( 2, '0' ) ).join( '' );
 }
+// "#rgb" / "#rrggbb" -> 0-255 channels, or null when the text isn't a hex colour.
+function parseHexColor( text ) {
+	const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec( String( text ) );
+	if ( ! match ) return null;
+	const hex = match[ 1 ].length === 3 ? match[ 1 ].split( '' ).map( ( c ) => c + c ).join( '' ) : match[ 1 ];
+	return { r: parseInt( hex.slice( 0, 2 ), 16 ), g: parseInt( hex.slice( 2, 4 ), 16 ), b: parseInt( hex.slice( 4, 6 ), 16 ) };
+}
 
 function uuidv4() {
 	return '10000000-1000-4000-8000-100000000000'.replace( /[018]/g, c =>
@@ -548,13 +555,34 @@ const NODE_TYPES = {
 	// player engine's contract in wordverse-r3f-player's reteGraphEngine.ts.
 	'phone-signal': {
 		label: 'Phone Signal',
-		description: 'Reads a named phone-controller signal from the scene\'s signals registry - value is normalized 0-1, scaled uses the registry min/max, active is 1 while any client published within the last 2s. For `hsv`-type signals (wire shape {r,g,b}), r/g/b are each a 0-254 value (quantized to the same 7-bit MIDI resolution as the CC mirror, then doubled) and hex is the resulting "#RRGGBB" string - wire hex straight into a Set Property targeting color_texture. Before any phone has published a color, r/g/b/hex are undefined (not black) so a wired Set Property leaves the object\'s authored default color alone.',
+		description: 'Reads a named phone-controller signal from the scene\'s signals registry - value is normalized 0-1, scaled uses the registry min/max, active is 1 while any client published within the last 2s. For `hsv`-type signals (wire shape {r,g,b}), r/g/b are each a 0-254 value (quantized to the same 7-bit MIDI resolution as the CC mirror, then doubled) and hex is the resulting "#RRGGBB" string - wire hex straight into a Set Property targeting color_texture. Before any phone has published a color, r/g/b/hex are undefined (not black) so a wired Set Property leaves the object\'s authored default color alone. For `choice`-type signals (a pickable list of plain string values) value is the picked list item itself (a string - wire it into color/text/target_uuid sockets), index/count locate it in the list (index -1 if it is no longer listed), scaled is the index, and changed is a one-frame pulse (1) whenever a new pick arrives; a hex-colour pick also fills hex/r/g/b. Before any pick the value is the list\'s first item.',
 		inputs: [],
-		outputs: [ 'value', 'scaled', 'active', 'r', 'g', 'b', 'hex' ],
+		outputs: [ 'value', 'scaled', 'active', 'r', 'g', 'b', 'hex', 'index', 'count', 'changed' ],
 		compute: ( data, getInput, context ) => {
 			const signals = context.signals;
 			if ( ! signals || ! data.signalKey ) {
-				return { value: 0, scaled: 0, active: 0, r: undefined, g: undefined, b: undefined, hex: undefined };
+				return { value: 0, scaled: 0, active: 0, r: undefined, g: undefined, b: undefined, hex: undefined, index: 0, count: 0, changed: 0 };
+			}
+			const choice = signals.getChoice ? signals.getChoice( data.signalKey ) : undefined;
+			if ( choice ) {
+				const ts = signals.lastTs ? signals.lastTs( data.signalKey ) : 0;
+				const state = getIterationState( data, context );
+				if ( state._seenChoiceTs === undefined ) state._seenChoiceTs = ts;
+				const changed = ts !== state._seenChoiceTs ? 1 : 0;
+				state._seenChoiceTs = ts;
+				const rgb = parseHexColor( choice.value );
+				return {
+					value: choice.value,
+					scaled: Math.max( 0, choice.index ),
+					active: ts && ( Date.now() - ts ) < 2000 ? 1 : 0,
+					r: rgb ? rgb.r : undefined,
+					g: rgb ? rgb.g : undefined,
+					b: rgb ? rgb.b : undefined,
+					hex: rgb ? choice.value : undefined,
+					index: choice.index,
+					count: choice.count,
+					changed,
+				};
 			}
 			const value = Number( signals.get( data.signalKey ) ) || 0;
 			const meta = signals.meta ? signals.meta( data.signalKey ) : null;
@@ -572,6 +600,7 @@ const NODE_TYPES = {
 				active: ts && ( Date.now() - ts ) < 2000 ? 1 : 0,
 				r, g, b,
 				hex: isColor ? rgbToHex( r, g, b ) : undefined,
+				index: 0, count: 0, changed: 0,
 			};
 		},
 	},

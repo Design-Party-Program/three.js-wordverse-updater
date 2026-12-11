@@ -87,6 +87,7 @@ class VirtualMidiBridge {
 	#control;
 	#midiTopic;
 	#signalTopicPrefix;
+	#choiceIndexByKey = new Map(); // last picked index per `choice` signal (for note-off)
 	#stopped = false;
 	#retryTimer = null;
 	#retryDelayMs = 5000;
@@ -210,6 +211,26 @@ class VirtualMidiBridge {
 		const ccStatus = 0xb0 | ch;
 		const noteOnStatus = 0x90 | ch;
 		const noteOffStatus = 0x80 | ch;
+
+		// Choice list: wire value is the picked string. CC = normalized index; note =
+		// (base note + index), releasing the previous pick (same as the player's bridge).
+		if ( row.type === 'choice' ) {
+			const list = Array.isArray( row.values ) ? row.values : [];
+			const index = list.indexOf( String( value ) );
+			if ( index < 0 ) return;
+			if ( cc !== null && Number.isFinite( cc ) ) {
+				dispatchVirtualMidi( ccStatus, cc, Math.round( ( list.length > 1 ? index / ( list.length - 1 ) : 0 ) * 127 ) );
+			}
+			if ( note !== null && Number.isFinite( note ) ) {
+				const previous = this.#choiceIndexByKey.get( key );
+				if ( previous !== index ) {
+					if ( previous !== undefined && note + previous <= 127 ) dispatchVirtualMidi( noteOffStatus, note + previous, 0 );
+					if ( note + index <= 127 ) dispatchVirtualMidi( noteOnStatus, note + index, 127 );
+					this.#choiceIndexByKey.set( key, index );
+				}
+			}
+			return;
+		}
 
 		if ( cc !== null && Number.isFinite( cc ) ) {
 			if ( row.type === 'hsv' && value && typeof value === 'object' && 'r' in value ) {

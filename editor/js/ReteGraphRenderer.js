@@ -455,6 +455,33 @@ function renderNodeControls( body, node, hooks, area ) {
 
 	if ( node.type === 'phone-signal' ) {
 		const row = el( 'div', 'rete-node-controls' );
+		// Choice signals only: stand in for a phone by picking a list value locally (the
+		// editor preview's own signal registry - nothing is published to the broker).
+		const simulateContainer = el( 'div' );
+		function renderSimulatePick() {
+			simulateContainer.innerHTML = '';
+			const meta = hooks.getSignalMeta && node.data.signalKey ? hooks.getSignalMeta( node.data.signalKey ) : null;
+			if ( ! meta || meta.type !== 'choice' || ! Array.isArray( meta.values ) || ! meta.values.length || ! hooks.simulateSignal ) return;
+			const labels = Array.isArray( meta.labels ) ? meta.labels : [];
+			const picker = document.createElement( 'select' );
+			picker.className = 'rete-inline-select';
+			picker.title = 'Simulate a phone pick (editor preview only)';
+			const prompt = document.createElement( 'option' );
+			prompt.value = '';
+			prompt.textContent = '(simulate pick)';
+			picker.appendChild( prompt );
+			meta.values.forEach( ( value, i ) => {
+				const option = document.createElement( 'option' );
+				option.value = String( i );
+				option.textContent = labels[ i ] || value;
+				picker.appendChild( option );
+			} );
+			picker.addEventListener( 'pointerdown', ( e ) => e.stopPropagation() );
+			picker.addEventListener( 'change', () => {
+				if ( picker.value !== '' ) hooks.simulateSignal( node.data.signalKey, meta.values[ Number( picker.value ) ] );
+			} );
+			simulateContainer.appendChild( picker );
+		}
 		// Prefer a dropdown of the scene's registry keys when the host page can
 		// provide them (ReteGraphWindow/rete-standalone); plain text input otherwise
 		// so the signalKey is still editable before the registry is authored.
@@ -466,6 +493,7 @@ function renderNodeControls( body, node, hooks, area ) {
 			const signalSelect = select( [ '' ].concat( keys ), node.data.signalKey || '', ( v ) => {
 				node.data.signalKey = v;
 				hooks.onNodeDataChanged( node );
+				renderSimulatePick();
 			} );
 			signalSelect.title = 'Signal key from this scene\'s remote-control signals registry';
 			row.appendChild( signalSelect );
@@ -481,9 +509,12 @@ function renderNodeControls( body, node, hooks, area ) {
 			keyInput.addEventListener( 'change', () => {
 				node.data.signalKey = keyInput.value.trim();
 				hooks.onNodeDataChanged( node );
+				renderSimulatePick();
 			} );
 			row.appendChild( keyInput );
 		}
+		row.appendChild( simulateContainer );
+		renderSimulatePick();
 		body.appendChild( row );
 	}
 

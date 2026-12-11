@@ -21,7 +21,7 @@ import { attachReteRenderer, formatWatchValue } from './ReteGraphRenderer.js';
 import { ScopesPlugin } from './libs/rete/rete-scopes.js';
 import { readPropertyValue, getAnimatablePropertiesForObject } from './SceneTimeline.js';
 import { ensureMidiAccess, readMidi } from './MidiRegistry.js';
-import { readSignal, signalLastTs, getSignalMeta, getSignalRegistry, getRawSignalValue } from './SignalRegistry.js';
+import { readSignal, signalLastTs, getSignalMeta, getSignalRegistry, getRawSignalValue, getChoiceReading, updateSignalValue } from './SignalRegistry.js';
 
 let stylesInjected = false;
 function injectStylesOnce() {
@@ -275,6 +275,10 @@ function ReteGraphWindow( editor ) {
 				const rows = wpData && wpData.acf && Array.isArray( wpData.acf.rc_signals ) ? wpData.acf.rc_signals : [];
 				return rows.map( ( row ) => row && row.key ).filter( Boolean );
 			},
+			// 'phone-signal' node's "simulate a pick" dropdown (choice signals only):
+			// registry row for the key, and a local-only stand-in for a phone's publish.
+			getSignalMeta: ( key ) => getSignalMeta( key ),
+			simulateSignal: ( key, value ) => updateSignalValue( key, value, Date.now() ),
 		} );
 
 		area.addPipe( ( context ) => {
@@ -459,6 +463,7 @@ function ReteGraphWindow( editor ) {
 				lastTs: ( key ) => signalLastTs( key ),
 				meta: ( key ) => getSignalMeta( key ),
 				getRaw: ( key ) => getRawSignalValue( key ),
+				getChoice: ( key ) => getChoiceReading( key ),
 			},
 		} );
 
