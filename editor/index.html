@@ -199,7 +199,9 @@
         // fetch scene background model
         const vrSceneData = vrPostId ? vrScenesData : vrScenesData[0];
         editor.scene.name = vrSceneData.title.rendered;
-        editor.scene.background = new THREE.Color(vrSceneData.acf.skycolor);
+        // Through the same signal the sidebar's Background controls use, so the type is
+        // set to "Color" and its picker shows the scene's skycolor ACF value
+        editor.signals.sceneBackgroundChanged.dispatch( 'Color', new THREE.Color( vrSceneData.acf.skycolor ).getHex(), null, null, THREE.NoColorSpace, 0, 1, 0 );
         applyFogToEditor( editor, vrSceneData.acf.fog );
         editor.scene.userData = {...editor.scene.userData, wpData:vrSceneData};
 
