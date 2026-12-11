@@ -14,15 +14,13 @@ import { NodeEditor, AreaPlugin, AreaExtensions, ConnectionPlugin, ConnectionPre
 import {
 	createReteNode,
 	evaluateGraph,
-	buildUnifiedGraph,
 	NODE_TYPES,
 } from './ReteGraph.js';
 import { attachReteRenderer, formatWatchValue } from './ReteGraphRenderer.js';
 import { ScopesPlugin } from './libs/rete/rete-scopes.js';
-import { readPropertyValue, applyPropertyValue, getAnimatablePropertiesForObject } from './SceneTimeline.js';
+import { readPropertyValue, getAnimatablePropertiesForObject } from './SceneTimeline.js';
 import { ensureMidiAccess, readMidi } from './MidiRegistry.js';
 import { readSignal, signalLastTs, getSignalMeta, getSignalRegistry, getRawSignalValue } from './SignalRegistry.js';
-import { ExtrudeMeshFromFont, parseFontBuffer } from './libs/ExtrudeMeshFromFont.js';
 
 let stylesInjected = false;
 function injectStylesOnce() {
@@ -370,48 +368,13 @@ function ReteGraphWindow( editor ) {
 		signals.reteGraphChanged.dispatch();
 	}
 
-	// ─── Live preview while the window is open - direct-applies to the real viewport
-	// objects, same "scrub overwrites live transform" semantics as Scene Timeline's
-	// applyPropertyValue (SceneTimeline.js), not a separate evaluation copy.
+	// ─── Authoring dry run while the window is open - evaluates the graph so Watch nodes
+	// show live values, but NEVER writes to the editor's scene objects. Rete logic is
+	// executed only by the r3f player; applying it here would shift the scene (and get
+	// the shifted values saved), invalidating the logic being authored.
 
 	const clockStart = performance.now();
 	let lastTime = clockStart;
-
-	// 'text-set' nodes already edge-detect ("only call when the text actually changed"),
-	// but the font refetch+re-extrude is itself async - this guard just prevents two
-	// overlapping fetches for the same object if setObjectText somehow fires again
-	// before the previous one resolves (e.g. rapid toggling upstream).
-	const textRebuildsInFlight = new Set();
-	function setObjectText( uuid, text ) {
-		const obj = editor.scene.getObjectByProperty( 'uuid', uuid );
-		if ( ! obj || ! obj.userData.wpData || obj.userData.wpData.type !== 'text-3d' ) return;
-		if ( textRebuildsInFlight.has( uuid ) ) return;
-		const wpData = obj.userData.wpData;
-		const mesh = obj.children[ 0 ];
-		if ( ! mesh ) return;
-		textRebuildsInFlight.add( uuid );
-		fetch( '' + wpData.source_url )
-			.then( ( fontFile ) => fontFile.arrayBuffer() )
-			.then( ( fontBuffer ) => {
-				const font = parseFontBuffer( fontBuffer );
-				const rebuilt = ExtrudeMeshFromFont( font, text, {
-					size: wpData.size,
-					depth: wpData.depth,
-					bevelEnabled: wpData.bevelEnabled,
-					align: wpData.align,
-					maxWidth: wpData.maxWidth,
-					wordWrap: wpData.wordWrap,
-					letterSpacing: wpData.letterSpacing,
-					lineHeight: wpData.lineHeight,
-					kerning: wpData.kerning,
-				} );
-				mesh.geometry.dispose();
-				mesh.geometry = rebuilt.children[ 0 ].geometry;
-				wpData.text = text;
-				editor.signals.sceneGraphChanged.dispatch();
-			} )
-			.finally( () => textRebuildsInFlight.delete( uuid ) );
-	}
 
 	function tick() {
 		rafId = requestAnimationFrame( tick );
@@ -425,25 +388,15 @@ function ReteGraphWindow( editor ) {
 			connections: nodeEditor.getConnections(),
 		};
 
-		// Lifts the scene's legacy Scene Timeline tracks into this same graph (see
-		// buildUnifiedGraph()) so this one preview shows timeline-driven and rete-authored
-		// motion together, exactly as the r3f player will evaluate them - `respectAutoplay:
-		// false` because this is an authoring preview (a track should stay visible here
-		// even if its "autoplay in the player" flag happens to be off).
-		const unifiedGraph = buildUnifiedGraph( graph, editor.scene.userData.timeline, false );
-
-		evaluateGraph( unifiedGraph, {
+		evaluateGraph( graph, {
 			time,
 			delta,
 			readProperty: ( uuid, property ) => {
 				const obj = editor.scene.getObjectByProperty( 'uuid', uuid );
 				return obj ? readPropertyValue( obj, property ) : undefined;
 			},
-			applyProperty: ( uuid, property, value ) => {
-				const obj = editor.scene.getObjectByProperty( 'uuid', uuid );
-				if ( obj ) applyPropertyValue( obj, property, value );
-			},
-			setObjectText,
+			applyProperty: () => {},
+			setObjectText: () => {},
 			getGroupMembers: ( groupUuid ) => {
 				const group = editor.scene.getObjectByProperty( 'uuid', groupUuid );
 				return group && group.userData && group.userData.wvIsGroupContainer ? group.children.map( ( c ) => c.uuid ) : [];
