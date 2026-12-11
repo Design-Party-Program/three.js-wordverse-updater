@@ -19,7 +19,7 @@
 // See https://github.com/retejs/area-plugin (src/index.ts addNodeView/addConnectionView)
 // and https://github.com/retejs/connection-plugin (src/index.ts render/socket handling).
 
-import { NODE_TYPES, MATH_OPS } from './ReteGraph.js';
+import { NODE_TYPES, MATH_OPS, GROUP_SET_ALL_TARGETS } from './ReteGraph.js';
 
 function el( tag, className, text ) {
 	const node = document.createElement( tag );
@@ -284,8 +284,10 @@ function renderNodeControls( body, node, hooks, area ) {
 		function renderPropertySelect() {
 			propertyContainer.innerHTML = '';
 			const target = hooks.getSceneObjects().find( ( o ) => o.uuid === node.data.target_uuid );
-			if ( ! target ) return;
-			const properties = hooks.getAnimatableProperties( target );
+			// An unset-target Set Property is only meaningful nested inside a Set Group
+			// Property (it then targets the current member) - still needs a property picker.
+			if ( ! target && node.type !== 'property-set' ) return;
+			const properties = hooks.getAnimatableProperties( target || {} );
 			const propSelect = select( properties, node.data.property, ( v ) => {
 				node.data.property = v;
 				hooks.onNodeDataChanged( node );
@@ -372,6 +374,13 @@ function renderNodeControls( body, node, hooks, area ) {
 		blank.value = '';
 		blank.textContent = '(select group)';
 		groupSelect.appendChild( blank );
+		Object.keys( GROUP_SET_ALL_TARGETS ).forEach( ( key ) => {
+			const option = document.createElement( 'option' );
+			option.value = key;
+			option.textContent = GROUP_SET_ALL_TARGETS[ key ];
+			if ( key === node.data.group_uuid ) option.selected = true;
+			groupSelect.appendChild( option );
+		} );
 		hooks.getSceneObjects().filter( ( obj ) => obj.userData && obj.userData.wvIsGroupContainer ).forEach( ( obj ) => {
 			const option = document.createElement( 'option' );
 			option.value = obj.uuid;
@@ -394,8 +403,10 @@ function renderNodeControls( body, node, hooks, area ) {
 		function renderPropertySelect() {
 			propertyContainer.innerHTML = '';
 			const target = hooks.getSceneObjects().find( ( o ) => o.uuid === node.data.group_uuid );
-			if ( ! target ) return;
-			const properties = hooks.getAnimatableProperties( target );
+			const isAllTarget = !! GROUP_SET_ALL_TARGETS[ node.data.group_uuid ];
+			if ( ! target && ! isAllTarget ) return;
+			// An "all ..." target spans mixed object kinds - offer the properties every kind shares.
+			const properties = hooks.getAnimatableProperties( target || {} );
 			const propSelect = select( properties, node.data.property, ( v ) => {
 				node.data.property = v;
 				hooks.onNodeDataChanged( node );

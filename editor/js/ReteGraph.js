@@ -216,6 +216,19 @@ const NODE_DEFAULTS = {
 	'midi-pair-loop': { pairs: [] }, // fallback when 'pairs' input isn't wired
 };
 
+// Special values for a 'group-set' node's `group_uuid`: instead of one Ctrl+G group's
+// members, iterate every scene object of a kind. Resolved by each host's
+// context.getGroupMembers() (ReteGraphWindow.js here, ReteGraphPlayer.tsx in the r3f
+// player) - keep the keys identical in reteGraphEngine.ts.
+const GROUP_SET_ALL_TARGETS = {
+	__all_objects__: 'All objects (models, primitives, SVGs, text)',
+	__all_models__: 'All models',
+	__all_primitives__: 'All primitives',
+	__all_svg__: 'All SVGs',
+	__all_text__: 'All 3D text',
+	__all_groups__: 'All groups',
+};
+
 const NODE_TYPES = {
 	time: {
 		label: 'Time',
@@ -506,7 +519,7 @@ const NODE_TYPES = {
 	// create or destroy objects - only existing group members already in the scene are hit.
 	'group-set': {
 		label: 'Set Group Property',
-		description: 'Writes onto every member of a chosen group, each frame - nest Set Property/Play Sample/Watch nodes inside this one to define what happens per member (their target_uuid defaults to the current member), or wire a single "value" here for the original one-property-per-member behavior.',
+		description: 'Writes onto every member of a chosen group (or ALL objects / models / primitives / SVGs / text / groups), each frame - nest Set Property/Play Sample/Watch nodes inside this one to define what happens per member (their target_uuid defaults to the current member), or wire a single "value" here for the original one-property-per-member behavior.',
 		inputs: [ 'value' ],
 		outputs: [],
 		// Never actually invoked by evaluateGraph() - kept as a safe no-op in case anything
@@ -860,4 +873,5 @@ export {
 	NODE_TYPES,
 	NODE_DEFAULTS,
 	MATH_OPS,
+	GROUP_SET_ALL_TARGETS,
 };

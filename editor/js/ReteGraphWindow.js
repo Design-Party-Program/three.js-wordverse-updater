@@ -70,6 +70,28 @@ function flattenSceneObjects( scene ) {
 	return list;
 }
 
+// Classifies an editor object the same way SceneToJson.js decides which ACF list it is
+// saved into, so "all models/primitives/..." match what the r3f player resolves.
+function getSceneObjectKind( obj ) {
+	if ( obj.userData && obj.userData.wvIsGroupContainer ) return 'group';
+	const wpData = obj.userData && obj.userData.wpData;
+	if ( ! wpData ) return null;
+	if ( wpData.type === 'vr-model' ) return 'model';
+	if ( wpData.type === 'primitive' ) return 'primitive';
+	if ( wpData.type === 'text-3d' ) return 'text';
+	if ( wpData.type === 'attachment' && wpData.mime_type === 'image/svg+xml' ) return 'svg';
+	return null;
+}
+
+const ALL_TARGET_KINDS = {
+	__all_models__: [ 'model' ],
+	__all_primitives__: [ 'primitive' ],
+	__all_svg__: [ 'svg' ],
+	__all_text__: [ 'text' ],
+	__all_groups__: [ 'group' ],
+	__all_objects__: [ 'model', 'primitive', 'svg', 'text' ],
+};
+
 function ReteGraphWindow( editor ) {
 
 	injectStylesOnce();
@@ -398,6 +420,8 @@ function ReteGraphWindow( editor ) {
 			applyProperty: () => {},
 			setObjectText: () => {},
 			getGroupMembers: ( groupUuid ) => {
+				const kinds = ALL_TARGET_KINDS[ groupUuid ];
+				if ( kinds ) return flattenSceneObjects( editor.scene ).filter( ( o ) => kinds.includes( getSceneObjectKind( o ) ) ).map( ( o ) => o.uuid );
 				const group = editor.scene.getObjectByProperty( 'uuid', groupUuid );
 				return group && group.userData && group.userData.wvIsGroupContainer ? group.children.map( ( c ) => c.uuid ) : [];
 			},
