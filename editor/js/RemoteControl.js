@@ -26,7 +26,7 @@ const FEATURE_FLAGS = [
 
 const TRI_STATE_VALUES = [ 'inherit', 'on', 'off' ];
 const COLLAB_APPLY_VALUES = [ 'inherit', 'conductor', 'editor', 'anyone' ];
-const SIGNAL_TYPES = [ 'fader', 'toggle', 'xy', 'tilt', 'hsv' ];
+const SIGNAL_TYPES = [ 'fader', 'toggle', 'xy', 'tilt', 'hsv', 'choice' ];
 
 const SIGNAL_KEY_PATTERN = /^[a-z0-9]([a-z0-9_-]*[a-z0-9])?$/;
 
@@ -79,6 +79,12 @@ function normalizeSignalRow( row ) {
 		cc: intOrNull( row.cc ),
 		note: intOrNull( row.note ),
 		group: String( row.group || '' ),
+		// `choice` (pick-from-list) rows keep their list settings: the repeater is rewritten on
+		// every save, so dropping these here would silently empty a choice signal's list.
+		// Edited in the WP signals registry / the dockview editor, only round-tripped here.
+		choice_source: String( row.choice_source || 'manual' ),
+		choice_values: String( row.choice_values || '' ),
+		choice_widget: String( row.choice_widget || 'dropdown' ),
 	};
 }
 
