@@ -664,6 +664,39 @@ const NODE_TYPES = {
 	},
 };
 
+// Authoring-UI grouping of NODE_TYPES for the "Add Node" dropdown (ReteGraphWindow.js),
+// ordered the way a graph is built: where values come from -> shaping -> deciding ->
+// loops -> writing to the scene. Purely presentational - the engine never reads it, so
+// it has no counterpart in the player's reteGraphEngine.ts. Any node type not listed here
+// is still offered, under a trailing "Other" group (see getNodeTypeGroups()).
+const NODE_CATEGORIES = [
+	{ label: 'Inputs', types: [ 'time', 'constant', 'color', 'property-get' ] },
+	{ label: 'Live inputs (external signals)', types: [ 'midi-input', 'phone-signal', 'audio-analyser' ] },
+	{ label: 'Generators', types: [ 'oscillator', 'random' ] },
+	{ label: 'Math & shaping', types: [ 'math', 'clamp', 'map-range', 'damp' ] },
+	{ label: 'Vectors', types: [ 'vector3', 'vector3-decompose' ] },
+	{ label: 'Logic & decisions', types: [ 'compare', 'logic', 'switch' ] },
+	{ label: 'Triggers & state', types: [ 'impulse', 'flip-flop' ] },
+	{ label: 'Iteration', types: [ 'iterator-index', 'iterator-member', 'iterator-pair' ] },
+	{ label: 'Loops (scopes)', types: [ 'group-set', 'midi-pair-loop', 'midi-pair-list' ] },
+	{ label: 'Outputs (write to scene)', types: [ 'property-set', 'text-set', 'play-sample', 'timeline-track' ] },
+	{ label: 'Debug (editor only)', types: [ 'watch' ] },
+];
+
+// Returns [ { label, types: [ typeKey, ... ] } ] for every registered node type exactly
+// once, in NODE_CATEGORIES order; unknown/uncategorized types are collected under "Other".
+function getNodeTypeGroups() {
+	const placed = new Set();
+	const groups = NODE_CATEGORIES.map( ( category ) => {
+		const types = category.types.filter( ( type ) => NODE_TYPES[ type ] && ! placed.has( type ) );
+		types.forEach( ( type ) => placed.add( type ) );
+		return { label: category.label, types };
+	} ).filter( ( group ) => group.types.length );
+	const other = Object.keys( NODE_TYPES ).filter( ( type ) => ! placed.has( type ) );
+	if ( other.length ) groups.push( { label: 'Other', types: other } );
+	return groups;
+}
+
 // Re-evaluates the small dependency chain feeding ONE input socket using its OWN fresh
 // cache/visiting state and a caller-supplied context - used by 'group-set' to compute a
 // per-member value (so an upstream 'iterator-index' node sees a different index/count
@@ -871,6 +904,8 @@ export {
 	evaluateGraph,
 	buildUnifiedGraph,
 	NODE_TYPES,
+	NODE_CATEGORIES,
+	getNodeTypeGroups,
 	NODE_DEFAULTS,
 	MATH_OPS,
 	GROUP_SET_ALL_TARGETS,

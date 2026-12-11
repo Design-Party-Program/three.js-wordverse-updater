@@ -15,6 +15,7 @@ import {
 	createReteNode,
 	evaluateGraph,
 	NODE_TYPES,
+	getNodeTypeGroups,
 } from './ReteGraph.js';
 import { attachReteRenderer, formatWatchValue } from './ReteGraphRenderer.js';
 import { ScopesPlugin } from './libs/rete/rete-scopes.js';
@@ -150,11 +151,16 @@ function ReteGraphWindow( editor ) {
 	toolbar.add( new UIText( 'Rete Interactions' ).setClass( 'Label' ) );
 
 	const addSelect = document.createElement( 'select' );
-	Object.keys( NODE_TYPES ).forEach( ( type ) => {
-		const option = document.createElement( 'option' );
-		option.value = type;
-		option.textContent = NODE_TYPES[ type ].label;
-		addSelect.appendChild( option );
+	getNodeTypeGroups().forEach( ( group ) => {
+		const optgroup = document.createElement( 'optgroup' );
+		optgroup.label = group.label;
+		group.types.forEach( ( type ) => {
+			const option = document.createElement( 'option' );
+			option.value = type;
+			option.textContent = NODE_TYPES[ type ].label;
+			optgroup.appendChild( option );
+		} );
+		addSelect.appendChild( optgroup );
 	} );
 	toolbar.dom.appendChild( addSelect );
 
