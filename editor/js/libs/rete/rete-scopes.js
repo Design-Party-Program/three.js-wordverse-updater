@@ -22,11 +22,22 @@ import { Scope, BaseAreaPlugin, NodeEditor } from './rete-bundle.js';
 
 const DEFAULT_PADDING = { top: 40, left: 20, right: 20, bottom: 20 };
 
+// A node only carries an explicit width/height once it has been used as a scope - any
+// other node (including a brand new scope that has never had children) is auto-sized by
+// CSS, so its real size has to be measured from its DOM element.
+function getNodeSize( node, view ) {
+	return {
+		width: node.width !== undefined ? node.width : ( view.element.offsetWidth || 0 ),
+		height: node.height !== undefined ? node.height : ( view.element.offsetHeight || 0 ),
+	};
+}
+
 function getNodesBoundingBox( nodes, area ) {
 	const boxes = nodes.map( ( node ) => {
 		const view = area.nodeViews.get( node.id );
 		if ( ! view ) throw new Error( 'rete-scopes: missing node view for ' + node.id );
-		return { position: view.position, width: node.width || 0, height: node.height || 0 };
+		const size = getNodeSize( node, view );
+		return { position: view.position, width: size.width, height: size.height };
 	} );
 	const left = Math.min( ...boxes.map( ( b ) => b.position.x ) );
 	const right = Math.max( ...boxes.map( ( b ) => b.position.x + b.width ) );
@@ -117,11 +128,12 @@ async function reassignParent( editor, area, ids, pointer, agentParams ) {
 	const overlay = editor.getNodes()
 		.filter( ( n ) => ! ids.includes( n.id ) )
 		.map( ( n ) => ( { node: n, view: area.nodeViews.get( n.id ) } ) )
-		.filter( ( entry ) => !! entry.view )
-		.filter( ( { node, view } ) =>
-			pointer.x > view.position.x && pointer.y > view.position.y &&
-			pointer.x < view.position.x + ( node.width || 0 ) && pointer.y < view.position.y + ( node.height || 0 )
-		)
+		.filter( ( entry ) => !! entry.view && agentParams.canBeParent( entry.node.id ) )
+		.filter( ( { node, view } ) => {
+			const size = getNodeSize( node, view );
+			return pointer.x > view.position.x && pointer.y > view.position.y &&
+				pointer.x < view.position.x + size.width && pointer.y < view.position.y + size.height;
+		} )
 		.map( ( entry ) => Object.assign( entry, { index: holderChildren.indexOf( entry.view.element ) } ) )
 		.sort( ( a, b ) => b.index - a.index );
 
@@ -142,6 +154,9 @@ async function reassignParent( editor, area, ids, pointer, agentParams ) {
 	for ( const formerParent of formerParents ) {
 		await resizeParent( editor, area, formerParent, agentParams );
 	}
+
+	// Re-render the moved nodes so their "nested in" label reflects the new parent.
+	for ( const node of nodes ) await area.update( 'node', node.id );
 }
 
 // Guards translateChildren()'s own view.translate() calls against re-entering
@@ -193,6 +208,9 @@ class ScopesPlugin extends Scope {
 		super( 'scopes' );
 		this.padding = ( props && props.padding ) || ( () => DEFAULT_PADDING );
 		this.exclude = ( props && props.exclude ) || ( () => false );
+		// Which nodes may accept drops - defaults to every node, callers narrow it to
+		// real scope node types so a drop on e.g. a Compare node doesn't nest into it.
+		this.canBeParent = ( props && props.canBeParent ) || ( () => true );
 		this.longPressMs = ( props && props.longPressMs ) || 250;
 		this._pickTimeout = null;
 		this._candidates = [];
@@ -204,7 +222,7 @@ class ScopesPlugin extends Scope {
 		this.editor = this.area.parentScope( NodeEditor );
 
 		const { translate, isTranslating } = trackedTranslate( this.area );
-		this._agentParams = { padding: this.padding, exclude: this.exclude, translate };
+		this._agentParams = { padding: this.padding, exclude: this.exclude, canBeParent: this.canBeParent, translate };
 
 		this._wireDragAndDrop();
 		this._wireAutoResize( isTranslating );

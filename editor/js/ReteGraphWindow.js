@@ -224,7 +224,13 @@ function ReteGraphWindow( editor ) {
 		// Lets 'midi-pair-loop'/'group-set' body nodes be visually nested by drag-and-drop
 		// (long-press a node, release over the loop/group-set node to nest it) instead of
 		// tagged via a dropdown - see rete-scopes.js.
-		scopes = new ScopesPlugin( { padding: () => ( { top: 36, left: 14, right: 14, bottom: 14 } ) } );
+		scopes = new ScopesPlugin( {
+			padding: () => ( { top: 36, left: 14, right: 14, bottom: 14 } ),
+			canBeParent: ( id ) => {
+				const graphNode = graphNodesById.get( id );
+				return !! graphNode && ( graphNode.type === 'group-set' || graphNode.type === 'midi-pair-loop' );
+			},
+		} );
 
 		nodeEditor.use( area );
 		area.use( connection );
@@ -232,11 +238,24 @@ function ReteGraphWindow( editor ) {
 		connection.addPreset( ConnectionPresets.classic.setup() );
 		AreaExtensions.selectableNodes( area, AreaExtensions.selector(), { accumulating: AreaExtensions.accumulateOnCtrl() } );
 
+		// ScopesPlugin mutates parent/width/height on the LIVE rete node only - copy them onto
+		// the cached graph node whenever the renderer reads it, so the scope box, "nested in"
+		// label and body counts update immediately instead of only after reopening.
+		const syncScopeFields = ( graphNode ) => {
+			const live = graphNode && nodeEditor.getNode( graphNode.id );
+			if ( live ) {
+				graphNode.parent = live.parent;
+				graphNode.width = live.width;
+				graphNode.height = live.height;
+			}
+			return graphNode;
+		};
+
 		attachReteRenderer( nodeEditor, area, connection, {
-			getGraphNode: ( id ) => graphNodesById.get( id ),
+			getGraphNode: ( id ) => syncScopeFields( graphNodesById.get( id ) ),
 			getConnections: () => nodeEditor.getConnections(),
 			getAllNodeIds: () => nodeEditor.getNodes().map( ( n ) => n.id ),
-			getAllNodes: () => Array.from( graphNodesById.values() ),
+			getAllNodes: () => Array.from( graphNodesById.values() ).map( syncScopeFields ),
 			getSceneObjects: () => getCachedSceneObjects(),
 			getAnimatableProperties: ( obj ) => getAnimatablePropertiesForObject( obj ),
 			isHighlighted: ( reteNode ) => {
