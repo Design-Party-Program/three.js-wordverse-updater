@@ -260,7 +260,7 @@ function renderNodeControls( body, node, hooks, area ) {
 		targetSelect.className = 'rete-inline-select';
 		const blank = document.createElement( 'option' );
 		blank.value = '';
-		blank.textContent = '(select object)';
+		blank.textContent = node.parent ? '(current member)' : '(select object)';
 		targetSelect.appendChild( blank );
 		hooks.getSceneObjects().forEach( ( obj ) => {
 			const option = document.createElement( 'option' );
@@ -284,9 +284,9 @@ function renderNodeControls( body, node, hooks, area ) {
 		function renderPropertySelect() {
 			propertyContainer.innerHTML = '';
 			const target = hooks.getSceneObjects().find( ( o ) => o.uuid === node.data.target_uuid );
-			// An unset-target Set Property is only meaningful nested inside a Set Group
+			// An unset-target Get/Set Property is only meaningful nested inside a Set Group
 			// Property (it then targets the current member) - still needs a property picker.
-			if ( ! target && node.type !== 'property-set' ) return;
+			if ( ! target && ! node.parent ) return;
 			const properties = hooks.getAnimatableProperties( target || {} );
 			const propSelect = select( properties, node.data.property, ( v ) => {
 				node.data.property = v;
@@ -296,7 +296,7 @@ function renderNodeControls( body, node, hooks, area ) {
 		}
 		renderPropertySelect();
 
-		if ( node.type === 'property-set' ) renderParentIndicator( body, node, hooks );
+		renderParentIndicator( body, node, hooks );
 	}
 
 	if ( node.type === 'text-set' ) {
