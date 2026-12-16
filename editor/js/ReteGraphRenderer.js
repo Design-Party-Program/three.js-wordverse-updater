@@ -182,6 +182,22 @@ function renderParentIndicator( body, node, hooks ) {
 }
 
 function renderNodeControls( body, node, hooks, area ) {
+	if ( node.type === 'audience-loop' ) {
+		const row = el( 'div', 'rete-node-controls' );
+		const label = el( 'label', '', 'Video tag: ' );
+		const input = document.createElement( 'input' );
+		input.type = 'text';
+		input.value = node.data.videoTag || '';
+		input.addEventListener( 'pointerdown', ( event ) => event.stopPropagation() );
+		input.addEventListener( 'change', () => {
+			node.data.videoTag = input.value.trim();
+			hooks.onNodeDataChanged( node );
+		} );
+		label.appendChild( input );
+		row.appendChild( label );
+		body.appendChild( row );
+	}
+	if ( node.type === 'video-set' ) renderParentIndicator( body, node, hooks );
 	if ( node.type === 'oscillator' ) {
 		const row = el( 'div', 'rete-node-controls' );
 		row.appendChild( select( [ 'sine', 'triangle', 'square', 'sawtooth' ], node.data.waveform, ( v ) => {

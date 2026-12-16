@@ -228,7 +228,7 @@ function ReteGraphWindow( editor ) {
 			padding: () => ( { top: 36, left: 14, right: 14, bottom: 14 } ),
 			canBeParent: ( id ) => {
 				const graphNode = graphNodesById.get( id );
-				return !! graphNode && ( graphNode.type === 'group-set' || graphNode.type === 'midi-pair-loop' );
+				return !! graphNode && ( graphNode.type === 'group-set' || graphNode.type === 'midi-pair-loop' || graphNode.type === 'audience-loop' );
 			},
 		} );
 

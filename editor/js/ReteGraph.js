@@ -221,6 +221,9 @@ const NODE_DEFAULTS = {
 	'iterator-pair': {},
 	'iterator-member': {}, // only varies when evaluated as a nested body node inside a 'group-set' scope
 	'midi-pair-loop': { pairs: [] }, // fallback when 'pairs' input isn't wired
+	'audience-loop': { videoTag: '' },
+	'audience-input': {},
+	'video-set': {},
 };
 
 // Special values for a 'group-set' node's `group_uuid`: instead of one Ctrl+G group's
@@ -698,17 +701,51 @@ const NODE_TYPES = {
 // loops -> writing to the scene. Purely presentational - the engine never reads it, so
 // it has no counterpart in the player's reteGraphEngine.ts. Any node type not listed here
 // is still offered, under a trailing "Other" group (see getNodeTypeGroups()).
+Object.assign( NODE_TYPES, {
+	'audience-loop': {
+		label: 'Audience Cubes',
+		description: 'Creates one cube per audience phone and evaluates nested nodes for each phone. Set the video tag to enable the matching phone controls.',
+		inputs: [],
+		outputs: [],
+		compute: () => ( {} ),
+	},
+	'audience-input': {
+		label: 'Audience Input',
+		description: 'Reads the current phone tilt and video selection inside an Audience Cubes scope.',
+		inputs: [],
+		outputs: [ 'x', 'y', 'videoId' ],
+		compute: ( data, getInput, context ) => ( {
+			x: context.audienceInput && context.audienceInput.x,
+			y: context.audienceInput && context.audienceInput.y,
+			videoId: context.audienceInput && context.audienceInput.videoId,
+		} ),
+	},
+	'video-set': {
+		label: 'Set Video',
+		description: 'Sets the video for the current audience cube.',
+		inputs: [ 'videoId', 'target_uuid' ],
+		outputs: [],
+		compute: ( data, getInput, context ) => {
+			const videoId = getInput( 'videoId' );
+			if ( context.setAudienceVideo && ( videoId === null || ( Number.isSafeInteger( videoId ) && videoId > 0 ) ) ) {
+				context.setAudienceVideo( getInput( 'target_uuid' ) || context.iteratorUuid, videoId );
+			}
+			return {};
+		},
+	},
+} );
+
 const NODE_CATEGORIES = [
 	{ label: 'Inputs', types: [ 'time', 'constant', 'color', 'property-get' ] },
-	{ label: 'Live inputs (external signals)', types: [ 'midi-input', 'phone-signal', 'audio-analyser' ] },
+	{ label: 'Live inputs (external signals)', types: [ 'midi-input', 'phone-signal', 'audience-input', 'audio-analyser' ] },
 	{ label: 'Generators', types: [ 'oscillator', 'random' ] },
 	{ label: 'Math & shaping', types: [ 'math', 'clamp', 'map-range', 'damp' ] },
 	{ label: 'Vectors', types: [ 'vector3', 'vector3-decompose' ] },
 	{ label: 'Logic & decisions', types: [ 'compare', 'logic', 'switch' ] },
 	{ label: 'Triggers & state', types: [ 'impulse', 'flip-flop' ] },
 	{ label: 'Iteration', types: [ 'iterator-index', 'iterator-member', 'iterator-pair' ] },
-	{ label: 'Loops (scopes)', types: [ 'group-set', 'midi-pair-loop', 'midi-pair-list' ] },
-	{ label: 'Outputs (write to scene)', types: [ 'property-set', 'text-set', 'play-sample', 'timeline-track' ] },
+	{ label: 'Loops (scopes)', types: [ 'group-set', 'midi-pair-loop', 'midi-pair-list', 'audience-loop' ] },
+	{ label: 'Outputs (write to scene)', types: [ 'property-set', 'text-set', 'video-set', 'play-sample', 'timeline-track' ] },
 	{ label: 'Debug (editor only)', types: [ 'watch' ] },
 ];
 
@@ -854,8 +891,21 @@ function evaluateGraph( graph, context ) {
 		// never at the normal top level, even if they're themselves a sink type.
 		if ( n.parent ) return;
 
-		if ( n.type === 'property-set' || n.type === 'watch' || n.type === 'play-sample' || n.type === 'text-set' || n.type === 'timeline-track' ) {
+		if ( n.type === 'property-set' || n.type === 'watch' || n.type === 'play-sample' || n.type === 'text-set' || n.type === 'timeline-track' || n.type === 'video-set' ) {
 			computeNode( n.id );
+		} else if ( n.type === 'audience-loop' ) {
+			const inputs = context.audienceInputs || [];
+			const bodyNodes = graph.nodes.filter( ( body ) => body.parent === n.id );
+			inputs.forEach( ( input, index ) => {
+				const uuid = context.ensureAudienceObject && context.ensureAudienceObject( n.id, input.clientId );
+				if ( ! uuid ) return;
+				const iterationContext = Object.assign( {}, context, { audienceInput: input, iteratorUuid: uuid, iteratorIndex: index, iteratorCount: inputs.length } );
+				bodyNodes.forEach( ( body ) => {
+					if ( body.type === 'property-set' || body.type === 'video-set' || body.type === 'play-sample' || body.type === 'watch' ) {
+						evaluateNodeWithContext( graph, body.id, iterationContext );
+					}
+				} );
+			} );
 		} else if ( n.type === 'group-set' ) {
 			const members = context.getGroupMembers ? context.getGroupMembers( n.data.group_uuid ) : [];
 			const bodyNodes = graph.nodes.filter( ( bn ) => bn.parent === n.id );
