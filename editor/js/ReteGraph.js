@@ -209,6 +209,7 @@ const NODE_DEFAULTS = {
 	impulse: { trigger: false },
 	random: { mode: 'continuous', min: 0, max: 1, seed: 1, trigger: false },
 	damp: { value: 0, rate: 5 },
+	accumulate: { rate: 0, limit: 0 },
 	'audio-analyser': { target_uuid: '' },
 	watch: {},
 	'iterator-index': {},
@@ -458,6 +459,26 @@ const NODE_TYPES = {
 			const shouldRoll = data.mode !== 'trigger' || rising || data._value === undefined;
 			if ( shouldRoll ) data._value = min + nextSeeded( data ) * ( max - min );
 			return { value: data._value };
+		},
+	},
+	accumulate: {
+		label: 'Accumulate (Integrate)',
+		description: 'Adds rate x elapsed time to a running total every frame, so a held input keeps moving the value (and an input at 0 stops it). Limit above 0 clamps the total to +/- limit. Inside a loop each iteration (e.g. each audience cube) keeps its own total.',
+		inputs: [ 'rate', 'limit' ],
+		outputs: [ 'value' ],
+		compute: ( data, getInput, context ) => {
+			const state = getIterationState( data, context );
+			if ( typeof state._value !== 'number' || ! isFinite( state._value ) ) state._value = 0;
+			// A sink evaluates its chain with its own cache, so one frame can pull this node several
+			// times - integrate only once per frame.
+			if ( context.time === undefined || state._time !== context.time ) {
+				state._time = context.time;
+				const delta = Math.min( 0.1, Math.max( 0, Number( context.delta ) || 0 ) );
+				state._value += ( Number( getInput( 'rate' ) ) || 0 ) * delta;
+				const limit = Math.abs( Number( getInput( 'limit' ) ) || 0 );
+				if ( limit > 0 ) state._value = Math.max( - limit, Math.min( limit, state._value ) );
+			}
+			return { value: state._value };
 		},
 	},
 	damp: {
@@ -741,7 +762,7 @@ const NODE_CATEGORIES = [
 	{ label: 'Inputs', types: [ 'time', 'constant', 'color', 'property-get' ] },
 	{ label: 'Live inputs (external signals)', types: [ 'midi-input', 'phone-signal', 'audience-input', 'audio-analyser' ] },
 	{ label: 'Generators', types: [ 'oscillator', 'random' ] },
-	{ label: 'Math & shaping', types: [ 'math', 'clamp', 'map-range', 'damp' ] },
+	{ label: 'Math & shaping', types: [ 'math', 'clamp', 'map-range', 'damp', 'accumulate' ] },
 	{ label: 'Vectors', types: [ 'vector3', 'vector3-decompose' ] },
 	{ label: 'Logic & decisions', types: [ 'compare', 'logic', 'switch' ] },
 	{ label: 'Triggers & state', types: [ 'impulse', 'flip-flop' ] },
