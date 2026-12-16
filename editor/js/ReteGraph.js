@@ -711,12 +711,14 @@ Object.assign( NODE_TYPES, {
 	},
 	'audience-input': {
 		label: 'Audience Input',
-		description: 'Reads the current phone tilt and video selection inside an Audience Cubes scope.',
+		description: 'Reads the current phone\'s sticks (x/y = move stick, rx/ry = rotate stick, 0-1 with 0.5 centered) and video selection inside an Audience Cubes scope.',
 		inputs: [],
-		outputs: [ 'x', 'y', 'videoId' ],
+		outputs: [ 'x', 'y', 'rx', 'ry', 'videoId' ],
 		compute: ( data, getInput, context ) => ( {
 			x: context.audienceInput && context.audienceInput.x,
 			y: context.audienceInput && context.audienceInput.y,
+			rx: context.audienceInput && context.audienceInput.rx,
+			ry: context.audienceInput && context.audienceInput.ry,
 			videoId: context.audienceInput && context.audienceInput.videoId,
 		} ),
 	},
